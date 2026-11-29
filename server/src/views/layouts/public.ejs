@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -29,6 +29,12 @@
   <link rel="stylesheet" href="/styles/components.css">
   <link rel="stylesheet" href="/styles/layouts.css">
   <link rel="stylesheet" href="/styles/business-directory.css">
+  <% if (typeof directoryPage !== "undefined" && directoryPage) { %>
+  <link rel="stylesheet" href="/styles/directory.css">
+<% } %>
+  <% if (typeof memberDetailPage !== "undefined" && memberDetailPage) { %>
+    <link rel="stylesheet" href="/styles/member-interactions.css">
+  <% } %>
   <% if (typeof registrationPage !== "undefined" && registrationPage) { %>
     <link rel="stylesheet" href="/styles/registration.css">
   <% } %>
@@ -52,5 +58,11 @@
   <%- include('../partials/footer') %>
     
   <script src="/js/public.js"></script>
+  <% if (typeof directoryPage !== "undefined" && directoryPage) { %>
+    <script src="/js/directory-interactions.js" defer></script>
+  <% } %>
+  <% if (typeof memberDetailPage !== "undefined" && memberDetailPage) { %>
+    <script src="/js/member-interactions.js" defer></script>
+  <% } %>
 </body>
 </html>

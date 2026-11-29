@@ -4,7 +4,7 @@ import {
   listMySavedEnriched,
 } from "../models/savedItemModel.js";
 
-const VALID_TYPES = ["event", "story", "opportunity", "member"];
+const VALID_TYPES = ["event", "story", "opportunity"];
 
 export async function addSaved(req, res, next) {
   try {

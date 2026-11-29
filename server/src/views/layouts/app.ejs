@@ -14,6 +14,12 @@
   <link rel="stylesheet" href="/styles/base.css">
   <link rel="stylesheet" href="/styles/components.css">
   <link rel="stylesheet" href="/styles/layouts.css">
+  <% if (typeof profileEditPage !== "undefined" && profileEditPage) { %>
+    <link rel="stylesheet" href="/styles/profile-edit.css">
+  <% } %>
+  <% if (typeof messagePage !== "undefined" && messagePage) { %>
+    <link rel="stylesheet" href="/styles/messages.css">
+  <% } %>
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -41,5 +47,8 @@
   <!-- Scripts (Placed at the bottom for performance) -->
     <script src="/js/app.js"></script>  
   <script src="/js/public.js"></script>
+  <% if (typeof profileEditPage !== "undefined" && profileEditPage) { %>
+    <script src="/js/profile-edit.js" defer></script>
+  <% } %>
 </body>
 </html>

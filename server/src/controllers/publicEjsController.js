@@ -2,13 +2,19 @@ import {
   listPublicMembers,
   getPublicMemberBySeedRefOrId,
   applyMemberPrivacy,
-  getDistinctDistricts,
   getDistinctProfessions,
 } from "../models/directoryModel.js";
+
+import { UGANDA_DISTRICTS } from "../constants/registrationOptions.js";
 import { listPublishedEvents, getEventBySlug } from "../models/eventModel.js";
 import { listPublishedStories } from "../models/storyModel.js";
 import { listApprovedOpportunities } from "../models/opportunityModel.js";
 import { query } from "../config/db.js";
+import {
+  recordProfileView,
+  getMemberInteractionSummary,
+  getMemberInteractionSummaries,
+} from "../models/memberInteractionModel.js";
 import { listAccessibleDocuments } from "../models/documentModel.js";
 import {
   getActiveCampaign,
@@ -20,37 +26,99 @@ import {
 export async function showDirectory(req, res, next) {
   try {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+    const rawYear = typeof req.query.year === "string" ? req.query.year : "";
+
+    const selectedYear = Number(rawYear);
+
+    const year =
+      rawYear !== "" &&
+      Number.isInteger(selectedYear) &&
+      selectedYear >= 2001 &&
+      selectedYear <= 2050
+        ? selectedYear
+        : "";
+
+    const allowedRegions = ["Eastern", "Central", "Western", "Northern"];
+
+    const region =
+      typeof req.query.region === "string" &&
+      allowedRegions.includes(req.query.region)
+        ? req.query.region
+        : "";
+
     const district =
-      typeof req.query.district === "string" ? req.query.district : "";
+      typeof req.query.district === "string" &&
+      UGANDA_DISTRICTS.includes(req.query.district)
+        ? req.query.district
+        : "";
+
     const profession =
       typeof req.query.profession === "string" ? req.query.profession : "";
-    const mentorOnly = req.query.mentor === "1";
-    const page = Math.max(1, Number(req.query.page) || 1);
 
-    const [result, districts, professions] = await Promise.all([
+    const mentorOnly = req.query.mentor === "1";
+    const rawPage = typeof req.query.page === "string" ? req.query.page : "";
+    const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : NaN;
+
+    const page =
+      Number.isSafeInteger(parsedPage) &&
+      parsedPage > 0 &&
+      Number.isSafeInteger((parsedPage - 1) * 6)
+        ? parsedPage
+        : 1;
+
+    const [result, professions] = await Promise.all([
       listPublicMembers({
         q,
+        year,
+        region,
         district,
         profession,
         mentorOnly,
         page,
         limit: 6,
       }),
-      getDistinctDistricts(),
       getDistinctProfessions(),
     ]);
 
-    const sanitizedMembers = result.rows.map((m) =>
-      applyMemberPrivacy(m, req.user),
+    const isApprovedActiveMember =
+      req.user?.status === "active" &&
+      req.user?.membership_approved_at != null;
+
+    const viewerHasPublicProfile =
+      req.profile?.public_visibility === true;
+
+    const viewerCanInteract =
+      isApprovedActiveMember && viewerHasPublicProfile;
+
+    const interactionSummaries = await getMemberInteractionSummaries(
+      result.rows.map((member) => member.user_id),
+      viewerCanInteract ? req.user.id : null,
     );
+
+    const sanitizedMembers = result.rows.map((member) => ({
+      ...applyMemberPrivacy(member, req.user),
+      interactions: interactionSummaries.get(member.user_id) || null,
+      canInteract:
+        viewerCanInteract && req.user.id !== member.user_id,
+    }));
 
     res.render("public/directory", {
       title: "Directory — HOSA",
       layout: "layouts/public",
+      directoryPage: true,
       members: sanitizedMembers,
       pagination: result,
-      filters: { q, district, profession, mentorOnly },
-      districts,
+      filters: {
+        q,
+        year,
+        region,
+        district,
+        profession,
+        mentorOnly,
+      },
+      districts: UGANDA_DISTRICTS,
+      regions: allowedRegions,
       professions,
     });
   } catch (err) {
@@ -61,6 +129,7 @@ export async function showDirectory(req, res, next) {
 export async function showMemberDetail(req, res, next) {
   try {
     const member = await getPublicMemberBySeedRefOrId(req.params.id);
+
     if (!member) {
       return res.status(404).render("public/404", {
         title: "Member not found",
@@ -70,13 +139,43 @@ export async function showMemberDetail(req, res, next) {
 
     const sanitizedMember = applyMemberPrivacy(member, req.user);
 
-    res.render("public/member-detail", {
-      title: `${member.display_name || member.first_name} — HOSA`,
+    const fullName =
+      [member.first_name, member.other_name, member.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim() || member.display_name || "HOSA member";
+
+    const isApprovedActiveMember =
+      req.user?.status === "active" &&
+      req.user?.membership_approved_at != null;
+
+    const viewerHasPublicProfile =
+      req.profile?.public_visibility === true;
+
+    const canInteract =
+      isApprovedActiveMember &&
+      viewerHasPublicProfile &&
+      req.user.id !== member.user_id;
+
+    if (canInteract) {
+      await recordProfileView(req.user.id, member.user_id);
+    }
+
+    const memberInteractions = await getMemberInteractionSummary(
+      member.user_id,
+      canInteract ? req.user.id : null,
+    );
+
+    return res.render("public/member-detail", {
+      title: `${fullName} — HOSA`,
       layout: "layouts/public",
+      memberDetailPage: true,
       member: sanitizedMember,
+      memberInteractions,
+      canInteract,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 }
 
@@ -84,7 +183,15 @@ export async function showMemberDetail(req, res, next) {
 
 export async function showEvents(req, res, next) {
   try {
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const rawPage = typeof req.query.page === "string" ? req.query.page : "";
+    const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : NaN;
+
+    const page =
+      Number.isSafeInteger(parsedPage) &&
+      parsedPage > 0 &&
+      Number.isSafeInteger((parsedPage - 1) * 6)
+        ? parsedPage
+        : 1;
     const result = await listPublishedEvents({
       page,
       limit: 20,
@@ -124,7 +231,15 @@ export async function showEventDetail(req, res, next) {
 
 export async function showStories(req, res, next) {
   try {
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const rawPage = typeof req.query.page === "string" ? req.query.page : "";
+    const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : NaN;
+
+    const page =
+      Number.isSafeInteger(parsedPage) &&
+      parsedPage > 0 &&
+      Number.isSafeInteger((parsedPage - 1) * 6)
+        ? parsedPage
+        : 1;
     const result = await listPublishedStories({ page, limit: 20 });
     res.render("public/stories", {
       title: "Alumni Stories — HOSA",
@@ -163,7 +278,15 @@ export async function showJobs(req, res, next) {
   try {
     const category =
       typeof req.query.category === "string" ? req.query.category : "";
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const rawPage = typeof req.query.page === "string" ? req.query.page : "";
+    const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : NaN;
+
+    const page =
+      Number.isSafeInteger(parsedPage) &&
+      parsedPage > 0 &&
+      Number.isSafeInteger((parsedPage - 1) * 6)
+        ? parsedPage
+        : 1;
     const result = await listApprovedOpportunities({
       category,
       page,

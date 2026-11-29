@@ -1,16 +1,31 @@
+<%
+  const fullName =
+    [member.first_name, member.other_name, member.last_name]
+      .filter(Boolean)
+      .join(" ")
+      .trim() || member.display_name || "HOSA member";
+
+  const interactionSummary =
+    typeof memberInteractions !== "undefined" && memberInteractions
+      ? memberInteractions
+      : {};
+
+  const showInteractionControls =
+    typeof canInteract !== "undefined" && canInteract === true;%>
+
 <p style="max-width: 900px; margin: var(--space-4) auto;">
   <a href="/directory" class="btn btn--ghost">← Back to directory</a>
 </p>
 
 <article class="card" style="max-width: 900px; margin: 0 auto var(--space-6); padding: 0; overflow: hidden;">
   <div style="display: flex; flex-direction: row; flex-wrap: wrap;">
-    
+
     <!-- LEFT COLUMN: Square Avatar -->
     <div style="flex: 0 0 300px; background: var(--ivory); padding: var(--space-5); display: flex; justify-content: center; align-items: flex-start; border-right: 1px solid var(--line);">
       <% if (member.avatar_path) { %>
-        <img 
-          src="/dashboard/avatar/<%= member.user_id %>" 
-          alt="<%= member.first_name %>" 
+        <img
+          src="/dashboard/avatar/<%= member.user_id %>"
+          alt="<%= fullName %>"
           style="width: 100%; max-width: 250px; aspect-ratio: 1 / 1; object-fit: cover; border-radius: var(--radius-md); box-shadow: var(--shadow-md);"
         >
       <% } else { %>
@@ -22,34 +37,34 @@
 
     <!-- RIGHT COLUMN: Member Details -->
     <div style="flex: 1 1 400px; padding: var(--space-6);">
-      
+
       <h1 style="margin-top: 0; font-size: var(--text-3xl); color: var(--green-700);">
-        <%= member.display_name || `${member.first_name} ${member.last_name}` %>
+        <%= fullName %>
       </h1>
-      
+
       <% if (member.mentor_opt_in) { %>
         <span class="badge badge--gold" style="margin-bottom: var(--space-4); display: inline-block;">Available for Mentorship</span>
       <% } %>
 
       <div style="display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-base);">
-        
+
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">Name:</strong> 
-          <%= member.first_name %> <%= member.last_name %>
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">Name:</strong>
+          <%= fullName %>
         </p>
 
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">Class:</strong> 
-          <%= member.graduation_year || '—' %>
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">Class:</strong>
+          <%= member.directory_year ?? member.graduation_year ?? '—' %>
         </p>
 
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">District:</strong> 
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">District:</strong>
           <%= member.district ? `${member.district}${member.country_code ? ', ' + member.country_code : ''}` : '—' %>
         </p>
 
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">Email:</strong> 
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">Email:</strong>
           <% if (member.account_email) { %>
             <a href="mailto:<%= member.account_email %>"><%= member.account_email %></a>
           <% } else { %>
@@ -58,26 +73,90 @@
         </p>
 
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">Phone:</strong> 
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">Phone:</strong>
           <%= member.phone || '—' %>
         </p>
 
         <p style="margin: 0; border-bottom: 1px solid var(--line); padding-bottom: var(--space-2);">
-          <strong style="color: var(--muted); display: inline-block; width: 120px;">Profession:</strong> 
+          <strong style="color: var(--muted); display: inline-block; width: 120px;">Profession:</strong>
           <%= member.profession || '—' %>
           <% if (member.organization) { %> at <%= member.organization %><% } %>
         </p>
 
         <% if (member.biography) { %>
           <div style="margin-top: var(--space-2);">
-            <strong style="color: var(--muted); display: block; margin-bottom: var(--space-1);">Biography:</strong> 
+            <strong style="color: var(--muted); display: block; margin-bottom: var(--space-1);">Biography:</strong>
             <p style="margin: 0; line-height: 1.6;"><%= member.biography %></p>
           </div>
         <% } %>
 
       </div>
 
-      <% if (member.mentor_opt_in && currentUser) { %>
+      <section
+        class="member-interactions"
+        data-member-interactions
+        data-member-id="<%= member.user_id %>"
+        aria-label="Member interactions"
+      >
+        <h2 class="member-interactions__heading">Community activity</h2>
+
+        <div class="member-interactions__stats">
+          <div class="member-interactions__stat">
+            <strong data-like-count><%= Number(interactionSummary.like_count || 0) %></strong>
+            <span>Likes</span>
+          </div>
+          <div class="member-interactions__stat">
+            <strong data-follower-count><%= Number(interactionSummary.follower_count || 0) %></strong>
+            <span>Followers</span>
+          </div>
+          <div class="member-interactions__stat">
+            <strong data-following-count><%= Number(interactionSummary.following_count || 0) %></strong>
+            <span>Following</span>
+          </div>
+          <div class="member-interactions__stat">
+            <strong data-profile-view-count><%= Number(interactionSummary.profile_view_count || 0) %></strong>
+            <span>Profile views</span>
+          </div>
+        </div>
+
+        <% if (showInteractionControls) { %>
+          <div class="member-interactions__actions">
+            <button
+              type="button"
+              class="btn btn--primary"
+              data-member-action="like"
+              aria-pressed="<%= interactionSummary.viewer_liked === true ? 'true' : 'false' %>"
+            >
+              <%= interactionSummary.viewer_liked === true ? 'Unlike' : 'Like profile' %>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn--secondary"
+              data-member-action="follow"
+              aria-pressed="<%= interactionSummary.viewer_following === true ? 'true' : 'false' %>"
+            >
+              <%= interactionSummary.viewer_following === true ? 'Unfollow' : 'Follow' %>
+            </button>
+          </div>
+        <% } else if (!currentUser) { %>
+          <p class="member-interactions__hint">
+            <a href="/login">Sign in</a> with an approved HOSA membership to interact with members.
+          </p>
+        <% } %>
+
+        <p
+          class="member-interactions__status"
+          data-interaction-status
+          role="status"
+          aria-live="polite"
+        ></p>
+      </section>
+      <% if (
+  member.mentor_opt_in &&
+  currentUser?.status === "active" &&
+  currentUser?.membership_approved_at
+) { %>
         <a href="/dashboard/mentorship/requests/new?mentor=<%= member.user_id %>" class="btn btn--primary" style="margin-top: var(--space-5); width: 100%;">
           Request Mentorship
         </a>

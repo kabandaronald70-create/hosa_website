@@ -1,245 +1,941 @@
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5); flex-wrap: wrap; gap: var(--space-3);">
-  <h1 style="margin: 0;">Edit profile</h1>
-  <a href="/dashboard" class="btn btn--ghost">← Back to dashboard</a>
-</div>
+<%
+  const v = values || {};
+  const errors = fieldErrors || {};
 
-<% if (Object.keys(fieldErrors).length > 0) { %>
-  <div class="alert alert--error" role="alert">
-    <strong>Please fix the following:</strong>
-    <ul style="margin: var(--space-2) 0 0 var(--space-4); padding: 0;">
-      <% Object.entries(fieldErrors).forEach(([k, msg]) => { %>
-        <li><%= k.replace(/_/g, ' ') %>: <%= msg %></li>
-      <% }) %>
-    </ul>
-  </div>
-<% } %>
+  const interests = Array.isArray(v.interests)
+    ? v.interests
+    : (v.interests ? [v.interests] : []);
+
+  const hasInterest = (value) => interests.includes(value);
+  const error = (field) => errors[field] || "";
+  const selected = (field, value) =>
+    String(v[field] ?? "") === String(value) ? "selected" : "";
+
+  const checked = (field) => {
+    const value = v[field];
+    return value === true || value === "true" || value === "on" || value === "1"
+      ? "checked"
+      : "";
+  };
+
+  // Escape validation messages before inserting their HTML wrapper.
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+
+  const fieldError = (field) =>
+    error(field)
+      ? `<span class="profile-field-error">${escapeHtml(error(field))}</span>`
+      : "";
+
+  const displayName = [v.first_name, v.other_name, v.last_name]
+    .filter(Boolean).join(" ");
+
+  // These names match the individual locals supplied by profileController.
+  const countryOptions = typeof eastAfricanCountries !== "undefined"
+    ? eastAfricanCountries : [];
+  const districtOptions = typeof ugandaDistricts !== "undefined"
+    ? ugandaDistricts : [];
+  const cityOptions = typeof ugandaCities !== "undefined"
+    ? ugandaCities : [];
+  const nationalitySelectOptions = typeof nationalityOptions !== "undefined"
+    ? nationalityOptions : [];
+  const regionOptions = typeof regions !== "undefined" ? regions : [];
+
+  // Controller options represented as [value, label] pairs.
+  const toOptionObjects = (items) =>
+    (Array.isArray(items) ? items : []).map((item) =>
+      Array.isArray(item)
+        ? { value: item[0], label: item[1] }
+        : item
+    );
+
+  const schoolStatusOptions = toOptionObjects(
+    typeof schoolStatuses !== "undefined" ? schoolStatuses : []
+  );
+  const schoolClassOptions = toOptionObjects(
+    typeof schoolClasses !== "undefined" ? schoolClasses : []
+  );
+  const examinationLevelOptions = toOptionObjects(
+    typeof examinationLevels !== "undefined" ? examinationLevels : []
+  );
+  const employmentSelectOptions = toOptionObjects(
+    typeof employmentOptions !== "undefined" ? employmentOptions : []
+  );
+  const educationSelectOptions = toOptionObjects(
+    typeof educationOptions !== "undefined" ? educationOptions : []
+  );
+  const contactSelectOptions = toOptionObjects(
+    typeof contactOptions !== "undefined" ? contactOptions : []
+  );
+  const interestSelectOptions = toOptionObjects(
+    typeof interestOptions !== "undefined" ? interestOptions : []
+  );
+
+  // School houses are supplied as strings.
+  const schoolHouseOptions = (
+    typeof schoolHouses !== "undefined" ? schoolHouses : []
+  ).map((item) => typeof item === "string"
+    ? { value: item, label: item }
+    : item
+  );
+
+  const avatar = v.avatar_url || v.avatar_path || "";
+  const legacySchoolStatus = !v.school_status;
+%>
 
 <div class="profile-edit">
-
-  <!-- Avatar Section (Separate Form) -->
-  <div class="card" style="margin-bottom: var(--space-5);">
-    <h2 style="font-size: var(--text-lg); margin-top: 0;">Profile photo</h2>
-    
-    <div style="display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4);">
-      <% if (values.avatar_path) { %>
-        <img src="/dashboard/avatar/me" alt="Your current profile photo" style="width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--line);">
-      <% } else { %>
-        <div style="width: 96px; height: 96px; border-radius: 50%; background: var(--gold); color: var(--ink); display: grid; place-items: center; font-size: var(--text-2xl); font-weight: 700;">?</div>
-      <% } %>
-      
-      <form id="avatar-form" method="post" action="/dashboard/avatar" enctype="multipart/form-data" style="display: flex; flex-direction: column; gap: var(--space-2);">
-        <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-        <p style="margin: 0; font-size: var(--text-sm); color: var(--muted);">Max 2MB. JPEG, PNG, or WebP.</p>
-        <div style="display: flex; gap: var(--space-2);">
-          <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp" required style="font-size: var(--text-sm);">
-          <button type="submit" class="btn btn--primary btn--sm">Upload</button>
-        </div>
-      </form>
+  <header class="profile-edit-header">
+    <div>
+      <span class="profile-eyebrow">MEMBER ACCOUNT</span>
+      <h1>Edit your profile</h1>
+      <p>Keep your HOSA information accurate and up to date.</p>
     </div>
-  </div>
+    <a class="profile-back-link" href="/dashboard">Back to dashboard</a>
+  </header>
 
-  <!-- Main Profile Form -->
-  <form method="post" action="/dashboard/profile" novalidate>
-    <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-
-    <div class="card" style="margin-bottom: var(--space-5);">
-      <h2 style="font-size: var(--text-lg); margin-top: 0;">Basic details</h2>
-      
-      <div class="profile-edit__grid">
-        <div class="field">
-          <label for="first_name">First name</label>
-          <input id="first_name" name="first_name" type="text" required maxlength="80" value="<%= values.first_name || '' %>">
-          <% if (fieldErrors.first_name) { %><span class="field-error"><%= fieldErrors.first_name %></span><% } %>
-        </div>
-        <div class="field">
-          <label for="last_name">Last name</label>
-          <input id="last_name" name="last_name" type="text" required maxlength="80" value="<%= values.last_name || '' %>">
-          <% if (fieldErrors.last_name) { %><span class="field-error"><%= fieldErrors.last_name %></span><% } %>
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="display_name">Display name (optional)</label>
-        <input id="display_name" name="display_name" type="text" maxlength="120" value="<%= values.display_name || '' %>">
-      </div>
-
-      <div class="profile-edit__grid profile-edit__grid--graduation">
-        <div class="field">
-          <label for="graduation_year">Graduation year</label>
-          <input id="graduation_year" name="graduation_year" type="number" min="1950" max="2100" value="<%= values.graduation_year || '' %>">
-          <% if (fieldErrors.graduation_year) { %><span class="field-error"><%= fieldErrors.graduation_year %></span><% } %>
-        </div>
-        <div class="field">
-          <label for="profession">Profession</label>
-          <input id="profession" name="profession" type="text" maxlength="120" value="<%= values.profession || '' %>">
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="organization">Organization</label>
-        <input id="organization" name="organization" type="text" maxlength="120" value="<%= values.organization || '' %>">
-      </div>
-
-      <div class="profile-edit__grid profile-edit__grid--location">
-        <div class="field">
-          <label for="district">District</label>
-          <input id="district" name="district" type="text" maxlength="120" value="<%= values.district || '' %>">
-        </div>
-        <div class="field">
-          <label for="country_code">Country code (e.g. UG)</label>
-          <input id="country_code" name="country_code" type="text" maxlength="2" value="<%= values.country_code || '' %>">
-        </div>
-      </div>
+  <% if (Object.keys(errors).length) { %>
+    <div class="profile-error-summary" role="alert">
+      <strong>Please review the highlighted fields.</strong>
+      <p>Correct the indicated information before saving your profile.</p>
     </div>
-
-    <div class="card" style="margin-bottom: var(--space-5);">
-      <h2 style="font-size: var(--text-lg); margin-top: 0;">About you</h2>
-      
-      <div class="field">
-        <label for="biography">Biography</label>
-        <textarea id="biography" name="biography" rows="4" maxlength="2000"><%= values.biography || '' %></textarea>
-      </div>
-      
-      <div class="field">
-        <label for="skills">Skills</label>
-        <textarea id="skills" name="skills" rows="2" maxlength="500"><%= values.skills || '' %></textarea>
-      </div>
-      
-      <div class="field">
-        <label for="career_history">Career History</label>
-        <textarea id="career_history" name="career_history" rows="4" maxlength="4000"><%= values.career_history || '' %></textarea>
-      </div>
-    </div>
-
-      <div class="card" style="margin-bottom: var(--space-5);">
-    <h2 style="font-size: var(--text-lg); margin-top: 0;">Privacy & Mentorship</h2>
-    
-    <div class="field" style="flex-direction: row; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4);">
-      <input type="checkbox" id="mentor_opt_in" name="mentor_opt_in" value="on" <%= values.mentor_opt_in ? 'checked' : '' %> style="min-height: auto;">
-      <label for="mentor_opt_in" style="margin: 0; font-weight: normal;">I am willing to mentor current students</label>
-    </div>
-
-    <div class="field" style="flex-direction: row; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4);">
-      <input type="checkbox" id="public_visibility" name="public_visibility" value="on" <%= values.public_visibility !== false ? 'checked' : '' %> style="min-height: auto;">
-      <label for="public_visibility" style="margin: 0; font-weight: normal;">Show my profile in the public directory</label>
-    </div>
-
-    <h3 style="font-size: var(--text-base); margin-top: var(--space-4); margin-bottom: var(--space-2);">Contact Visibility</h3>
-    
-    <div class="profile-edit__grid">
-      <div class="field">
-        <label for="email_privacy">Email Address</label>
-        <select id="email_privacy" name="email_privacy">
-          <option value="public" <%= values.email_privacy === 'public' ? 'selected' : '' %>>Public</option>
-          <option value="members" <%= values.email_privacy === 'members' ? 'selected' : '' %>>Members Only</option>
-          <option value="private" <%= values.email_privacy === 'private' ? 'selected' : '' %>>Only Me (Private)</option>
-        </select>
-      </div>
-
-      <div class="field">
-        <label for="phone_privacy">Phone Number</label>
-        <select id="phone_privacy" name="phone_privacy">
-          <option value="public" <%= values.phone_privacy === 'public' ? 'selected' : '' %>>Public</option>
-          <option value="members" <%= values.phone_privacy === 'members' ? 'selected' : '' %>>Members Only</option>
-          <option value="private" <%= values.phone_privacy === 'private' ? 'selected' : '' %>>Only Me (Private)</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="field">
-      <label for="district_privacy">District / Location</label>
-      <select id="district_privacy" name="district_privacy">
-        <option value="public" <%= values.district_privacy === 'public' ? 'selected' : '' %>>Public</option>
-        <option value="members" <%= values.district_privacy === 'members' ? 'selected' : '' %>>Members Only</option>
-        <option value="private" <%= values.district_privacy === 'private' ? 'selected' : '' %>>Only Me (Private)</option>
-      </select>
-    </div>
-  </div>
-    <button type="submit" class="btn btn--primary" style="width: 100%; padding: var(--space-3); font-size: var(--text-lg); margin-bottom: var(--space-6);">Save profile</button>
-  </form>
-
-  <!-- Remove Avatar (if it exists) -->
-  <% if (values.avatar_path) { %>
-    <form method="post" action="/dashboard/avatar/delete" style="margin-bottom: var(--space-6);">
-      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-      <button type="submit" class="btn btn--ghost" style="color: var(--danger); border-color: var(--danger); width: 100%;" onclick="return confirm('Remove your profile photo?')">Remove current profile photo</button>
-    </form>
   <% } %>
 
-  <!-- Danger Zone -->
-  <div class="card" style="border-color: var(--danger); background: #fffaf9; margin-bottom: var(--space-6);">
-    <h2 style="font-size: var(--text-lg); margin-top: 0; color: var(--danger);">Danger Zone</h2>
-    
-    <div style="margin-bottom: var(--space-5);">
-      <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-2);">Download a copy of your data in JSON format.</p>
-      <a href="/dashboard/export-data" class="btn btn--ghost">Download My Data</a>
+  <!-- Profile photo -->
+  <section class="profile-panel profile-avatar-panel">
+    <div class="profile-avatar-preview">
+      <% if (avatar) { %>
+        <img src="<%= avatar %>" alt="Your profile photo">
+      <% } else { %>
+        <div class="profile-avatar-placeholder" aria-hidden="true">
+          <%= (v.first_name || "M").charAt(0).toUpperCase() %>
+        </div>
+      <% } %>
     </div>
 
-    <div>
-      <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-2);">Once you delete your account, there is no going back. All your data will be erased.</p>
-      
-      <button type="button" class="btn btn--danger" onclick="document.getElementById('delete-account-form').style.display='block'; this.style.display='none';">Delete My Account</button>
-      
-      <div id="delete-account-form" style="display: none; margin-top: var(--space-3); padding: var(--space-4); background: var(--white); border: 1px solid var(--danger); border-radius: var(--radius-sm);">
-        <form method="post" action="/dashboard/delete-account">
-          <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-          <div class="field">
-            <label for="delete_password">Confirm your password to delete</label>
-            <input id="delete_password" name="password" type="password" required>
-          </div>
-          <button type="submit" class="btn btn--danger" style="width: 100%;">Permanently Delete Account</button>
+    <div class="profile-avatar-content">
+      <h2>Profile photo</h2>
+      <p>Upload a clear photo so other HOSA members can recognise you.</p>
+
+      <form action="/dashboard/avatar" method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="profile-file-label" for="profile-avatar-file">
+          Choose photo
+        </label>
+        <input
+          id="profile-avatar-file"
+          type="file"
+          name="avatar"
+          accept="image/jpeg,image/png,image/webp"
+          required
+        >
+        <small>JPEG, PNG or WebP. Maximum file size: 2 MB.</small>
+        <button type="submit" class="profile-button profile-button-secondary">
+          Upload photo
+        </button>
+      </form>
+
+      <% if (avatar) { %>
+        <form action="/dashboard/avatar/delete" method="POST"
+              onsubmit="return confirm('Remove your profile photo?');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="profile-text-danger">Remove photo</button>
         </form>
-      </div>
+      <% } %>
     </div>
-  </div>
+  </section>
 
+  <!-- Seven-step profile editor -->
+  <section class="profile-panel profile-wizard">
+    <div class="profile-wizard-heading">
+      <div>
+        <span class="profile-eyebrow">PROFILE INFORMATION</span>
+        <h2>Update your information</h2>
+        <p>Complete the sections you want to update, then review your changes.</p>
+      </div>
+      <span class="profile-step-counter" data-step-counter>Step 1 of 7</span>
+    </div>
+
+    <div class="profile-progress-track" aria-hidden="true">
+      <div class="profile-progress-bar" data-progress-bar></div>
+    </div>
+
+    <nav class="profile-step-nav" aria-label="Profile editing steps">
+      <button type="button" class="profile-step-tab is-active" data-step-target="1">
+        <span>1</span><small>Personal</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="2">
+        <span>2</span><small>School</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="3">
+        <span>3</span><small>Contact</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="4">
+        <span>4</span><small>Professional</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="5">
+        <span>5</span><small>Interests</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="6">
+        <span>6</span><small>Privacy</small>
+      </button>
+      <button type="button" class="profile-step-tab" data-step-target="7">
+        <span>7</span><small>Review</small>
+      </button>
+    </nav>
+
+    <form action="/dashboard/profile" method="POST"
+          id="profile-edit-form" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+      <!-- STEP 1: PERSONAL -->
+      <section class="profile-step-panel is-active" data-step-panel="1">
+        <div class="profile-section-heading">
+          <span>01</span>
+          <div>
+            <h3>Personal information</h3>
+            <p>Your name as it should appear in the HOSA member directory.</p>
+          </div>
+        </div>
+
+        <div class="profile-form-grid">
+          <div class="profile-field">
+            <label for="first_name">First name *</label>
+            <input id="first_name" name="first_name" type="text"
+                   value="<%= v.first_name || '' %>" maxlength="60" required>
+            <%- fieldError("first_name") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="other_name">Other name</label>
+            <input id="other_name" name="other_name" type="text"
+                   value="<%= v.other_name || '' %>" maxlength="80">
+            <%- fieldError("other_name") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="last_name">Last name *</label>
+            <input id="last_name" name="last_name" type="text"
+                   value="<%= v.last_name || '' %>" maxlength="60" required>
+            <%- fieldError("last_name") %>
+          </div>
+        </div>
+
+        <p class="profile-help">
+          Your displayed name is generated from your first, other and last names.
+          You do not need to edit it separately.
+        </p>
+      </section>
+
+      <!-- STEP 2: SCHOOL -->
+      <section class="profile-step-panel" data-step-panel="2" hidden>
+        <div class="profile-section-heading">
+          <span>02</span>
+          <div>
+            <h3>Highway school history</h3>
+            <p>Your academic history at Highway Secondary School, Kiganda.</p>
+          </div>
+        </div>
+
+        <% if (legacySchoolStatus) { %>
+          <div class="profile-notice">
+            <strong>School status needs confirmation</strong>
+            <p>
+              Your existing record does not contain a confirmed student status.
+              Your saved school information will be preserved unless you choose
+              and save a status below.
+            </p>
+          </div>
+        <% } %>
+
+        <div class="profile-form-grid">
+          <div class="profile-field">
+            <label for="school_status">School status</label>
+            <select id="school_status" name="school_status">
+              <option value="">Select your status</option>
+              <% schoolStatusOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("school_status", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("school_status") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="admission_year">Admission year</label>
+            <input id="admission_year" name="admission_year" type="number"
+                   min="1950" max="2100" value="<%= v.admission_year ?? '' %>">
+            <%- fieldError("admission_year") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="last_class_attended">Last class attended</label>
+            <select id="last_class_attended" name="last_class_attended">
+              <option value="">Select class</option>
+              <% schoolClassOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("last_class_attended", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("last_class_attended") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="class-explanation">
+            <label for="last_class_explanation">Explain your last class</label>
+            <input id="last_class_explanation" name="last_class_explanation"
+                   type="text" maxlength="300"
+                   value="<%= v.last_class_explanation || '' %>">
+            <%- fieldError("last_class_explanation") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="old-student">
+            <label for="completion_year">Completion year</label>
+            <input id="completion_year" name="completion_year" type="number"
+                   min="1950" max="2100" value="<%= v.completion_year ?? '' %>">
+            <%- fieldError("completion_year") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="current-student">
+            <label for="expected_completion_year">Expected completion year</label>
+            <input id="expected_completion_year"
+                   name="expected_completion_year" type="number"
+                   min="1950" max="2100"
+                   value="<%= v.expected_completion_year ?? '' %>">
+            <%- fieldError("expected_completion_year") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="school_house">School house</label>
+            <select id="school_house" name="school_house">
+              <option value="">Select house</option>
+              <% schoolHouseOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("school_house", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("school_house") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="school-house-other">
+            <label for="school_house_other">Specify your house</label>
+            <input id="school_house_other" name="school_house_other"
+                   type="text" maxlength="100"
+                   value="<%= v.school_house_other || '' %>">
+            <%- fieldError("school_house_other") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="examination_level">Examination level</label>
+            <select id="examination_level" name="examination_level">
+              <option value="">Select examination level</option>
+              <% examinationLevelOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("examination_level", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("examination_level") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="examination-other">
+            <label for="examination_level_other">Specify examination level</label>
+            <input id="examination_level_other" name="examination_level_other"
+                   type="text" maxlength="200"
+                   value="<%= v.examination_level_other || '' %>">
+            <%- fieldError("examination_level_other") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="examination_year">Examination year</label>
+            <input id="examination_year" name="examination_year" type="number"
+                   min="1950" max="2100" value="<%= v.examination_year ?? '' %>">
+            <%- fieldError("examination_year") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="examination_index_number">Examination index number</label>
+            <input id="examination_index_number"
+                   name="examination_index_number" type="text"
+                   maxlength="60"
+                   value="<%= v.examination_index_number || '' %>"
+                   autocomplete="off">
+            <small>This information is treated as private school information.</small>
+            <%- fieldError("examination_index_number") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="former_teacher">Former teacher</label>
+            <input id="former_teacher" name="former_teacher" type="text"
+                   maxlength="120" value="<%= v.former_teacher || '' %>">
+            <small>This information will not appear in your review summary.</small>
+            <%- fieldError("former_teacher") %>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 3: CONTACT -->
+      <section class="profile-step-panel" data-step-panel="3" hidden>
+        <div class="profile-section-heading">
+          <span>03</span>
+          <div>
+            <h3>Contact information</h3>
+            <p>How HOSA members and authorised association officers can reach you.</p>
+          </div>
+        </div>
+
+        <div class="profile-form-grid">
+          <div class="profile-field">
+            <label for="phone">Phone number</label>
+            <input id="phone" name="phone" type="tel" maxlength="40"
+                   value="<%= v.phone || '' %>">
+            <%- fieldError("phone") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="whatsapp_phone">WhatsApp number</label>
+            <input id="whatsapp_phone" name="whatsapp_phone" type="tel"
+                   maxlength="40" value="<%= v.whatsapp_phone || '' %>">
+            <%- fieldError("whatsapp_phone") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="country_code">Country code</label>
+            <select id="country_code" name="country_code">
+              <option value="">Select country code</option>
+              <% countryOptions.forEach((item) => { %>
+                <option value="<%= item.code %>"
+                  <%= selected("country_code", item.code) %>>
+                  <%= item.name %> (<%= item.dialCode %>)
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("country_code") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="district">District</label>
+            <select id="district" name="district">
+              <option value="">Select district</option>
+              <% districtOptions.forEach((item) => { %>
+                <option value="<%= item %>" <%= selected("district", item) %>>
+                  <%= item %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("district") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="town_city">Town or city</label>
+            <select id="town_city" name="town_city">
+              <option value="">Select town or city</option>
+              <% cityOptions.forEach((item) => { %>
+                <option value="<%= item %>" <%= selected("town_city", item) %>>
+                  <%= item %>
+                </option>
+              <% }) %>
+              <option value="Other" <%= selected("town_city", "Other") %>>
+                Other
+              </option>
+            </select>
+            <%- fieldError("town_city") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="town-city-other">
+            <label for="town_city_other">Specify your town or city</label>
+            <input id="town_city_other" name="town_city_other" type="text"
+                   maxlength="120" value="<%= v.town_city_other || '' %>">
+            <%- fieldError("town_city_other") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="region">HOSA region</label>
+            <select id="region" name="region">
+              <option value="">Select region</option>
+              <% regionOptions.forEach((item) => { %>
+                <option value="<%= item %>" <%= selected("region", item) %>>
+                  <%= item %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("region") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="nationality">Nationality</label>
+            <select id="nationality" name="nationality">
+              <option value="">Select nationality</option>
+              <% nationalitySelectOptions.forEach((item) => { %>
+                <option value="<%= item %>" <%= selected("nationality", item) %>>
+                  <%= item %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("nationality") %>
+          </div>
+
+          <div class="profile-field profile-conditional"
+               data-conditional="nationality-other">
+            <label for="nationality_other">Specify your nationality</label>
+            <input id="nationality_other" name="nationality_other" type="text"
+                   maxlength="100" value="<%= v.nationality_other || '' %>">
+            <%- fieldError("nationality_other") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="preferred_contact">Preferred contact method</label>
+            <select id="preferred_contact" name="preferred_contact">
+              <option value="">Select contact method</option>
+              <% contactSelectOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("preferred_contact", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("preferred_contact") %>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 4: PROFESSIONAL -->
+      <section class="profile-step-panel" data-step-panel="4" hidden>
+        <div class="profile-section-heading">
+          <span>04</span>
+          <div>
+            <h3>Professional information</h3>
+            <p>Your education, work experience, skills and business interests.</p>
+          </div>
+        </div>
+
+        <div class="profile-form-grid">
+          <div class="profile-field">
+            <label for="employment_status">Employment status</label>
+            <select id="employment_status" name="employment_status">
+              <option value="">Select employment status</option>
+              <% employmentSelectOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("employment_status", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("employment_status") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="profession">Profession or occupation</label>
+            <input id="profession" name="profession" type="text"
+                   maxlength="120" value="<%= v.profession || '' %>">
+            <%- fieldError("profession") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="highest_education">Highest education level</label>
+            <select id="highest_education" name="highest_education">
+              <option value="">Select education level</option>
+              <% educationSelectOptions.forEach((item) => { %>
+                <option value="<%= item.value %>"
+                  <%= selected("highest_education", item.value) %>>
+                  <%= item.label %>
+                </option>
+              <% }) %>
+            </select>
+            <%- fieldError("highest_education") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="specialization">Specialisation</label>
+            <input id="specialization" name="specialization" type="text"
+                   maxlength="160" value="<%= v.specialization || '' %>">
+            <%- fieldError("specialization") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="organization">Organisation or employer</label>
+            <input id="organization" name="organization" type="text"
+                   maxlength="160" value="<%= v.organization || '' %>">
+            <%- fieldError("organization") %>
+          </div>
+
+          <div class="profile-field profile-field-full">
+            <label for="skills">Skills</label>
+            <textarea id="skills" name="skills" rows="3"
+                      maxlength="500"><%= v.skills || '' %></textarea>
+            <%- fieldError("skills") %>
+          </div>
+
+          <div class="profile-field profile-field-full">
+            <label for="career_history">Career history</label>
+            <textarea id="career_history" name="career_history" rows="4"
+                      maxlength="4000"><%= v.career_history || '' %></textarea>
+            <%- fieldError("career_history") %>
+          </div>
+
+          <div class="profile-field profile-field-full">
+            <label for="biography">Short biography</label>
+            <textarea id="biography" name="biography" rows="4"
+                      maxlength="2000"><%= v.biography || '' %></textarea>
+            <%- fieldError("biography") %>
+          </div>
+
+          <div class="profile-field profile-field-full">
+            <label class="profile-checkbox-row">
+              <input type="hidden" name="business_owner" value="false">
+              <input type="checkbox" name="business_owner" value="true"
+                     <%= checked("business_owner") %>>
+              <span>I own or operate a business.</span>
+            </label>
+            <%- fieldError("business_owner") %>
+          </div>
+
+          <div class="profile-form-grid profile-conditional profile-field-full"
+               data-conditional="business-details">
+            <div class="profile-field">
+              <label for="business_name">Business name</label>
+              <input id="business_name" name="business_name" type="text"
+                     maxlength="160" value="<%= v.business_name || '' %>">
+              <%- fieldError("business_name") %>
+            </div>
+
+            <div class="profile-field">
+              <label for="business_category">Business category</label>
+              <input id="business_category" name="business_category"
+                     type="text" maxlength="100"
+                     value="<%= v.business_category || '' %>">
+              <%- fieldError("business_category") %>
+            </div>
+
+            <div class="profile-field profile-field-full">
+              <label for="business_description">Business description</label>
+              <textarea id="business_description" name="business_description"
+                        rows="3" maxlength="1000"><%= v.business_description || '' %></textarea>
+              <%- fieldError("business_description") %>
+            </div>
+
+            <div class="profile-field profile-field-full">
+              <label for="business_website">Business website</label>
+              <input id="business_website" name="business_website"
+                     type="url" maxlength="255"
+                     value="<%= v.business_website || '' %>"
+                     placeholder="https://example.com">
+              <%- fieldError("business_website") %>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 5: INTERESTS -->
+      <section class="profile-step-panel" data-step-panel="5" hidden>
+        <div class="profile-section-heading">
+          <span>05</span>
+          <div>
+            <h3>Interests and participation</h3>
+            <p>Select the areas in which you would like to participate.</p>
+          </div>
+        </div>
+
+        <input type="hidden" name="interests" value="">
+
+        <div class="profile-interest-grid">
+          <% interestSelectOptions.forEach((item) => { %>
+            <label class="profile-choice-card">
+              <input type="checkbox" name="interests"
+                     value="<%= item.value %>"
+                     <%= hasInterest(item.value) ? "checked" : "" %>>
+              <span><%= item.label %></span>
+            </label>
+          <% }) %>
+        </div>
+        <%- fieldError("interests") %>
+
+        <h4 class="profile-subheading">Participation preferences</h4>
+        <div class="profile-preference-list">
+          <label class="profile-checkbox-row">
+            <input type="hidden" name="mentor_opt_in" value="false">
+            <input type="checkbox" name="mentor_opt_in" value="true"
+                   <%= checked("mentor_opt_in") %>>
+            <span>I am willing to mentor current students.</span>
+          </label>
+
+          <label class="profile-checkbox-row">
+            <input type="hidden" name="seeking_mentorship" value="false">
+            <input type="checkbox" name="seeking_mentorship" value="true"
+                   <%= checked("seeking_mentorship") %>>
+            <span>I am interested in receiving mentorship.</span>
+          </label>
+
+          <label class="profile-checkbox-row">
+            <input type="hidden" name="volunteer_opt_in" value="false">
+            <input type="checkbox" name="volunteer_opt_in" value="true"
+                   <%= checked("volunteer_opt_in") %>>
+            <span>I am willing to volunteer for HOSA activities.</span>
+          </label>
+
+          <label class="profile-checkbox-row">
+            <input type="hidden" name="school_project_support" value="false">
+            <input type="checkbox" name="school_project_support" value="true"
+                   <%= checked("school_project_support") %>>
+            <span>I am interested in supporting school projects.</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- STEP 6: PRIVACY -->
+      <section class="profile-step-panel" data-step-panel="6" hidden>
+        <div class="profile-section-heading">
+          <span>06</span>
+          <div>
+            <h3>Privacy and mentorship</h3>
+            <p>Choose what information other people can see.</p>
+          </div>
+        </div>
+
+        <div class="profile-notice">
+          <strong>Your privacy matters.</strong>
+          <p>
+            Your contact details are not public by default. Choose deliberately
+            which information you want to share with the HOSA community.
+          </p>
+        </div>
+
+        <div class="profile-preference-list">
+          <label class="profile-checkbox-row">
+            <input type="hidden" name="public_visibility" value="false">
+            <input type="checkbox" name="public_visibility" value="true"
+                   <%= checked("public_visibility") %>>
+            <span>
+              Make my profile visible in the HOSA member directory.
+            </span>
+          </label>
+        </div>
+
+        <div class="profile-form-grid">
+          <div class="profile-field">
+            <label for="email_privacy">Email visibility</label>
+            <select id="email_privacy" name="email_privacy">
+              <option value="private" <%= selected("email_privacy", "private") %>>
+                Private
+              </option>
+              <option value="members" <%= selected("email_privacy", "members") %>>
+                Approved HOSA members
+              </option>
+              <option value="public" <%= selected("email_privacy", "public") %>>
+                Public
+              </option>
+            </select>
+            <%- fieldError("email_privacy") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="phone_privacy">Phone visibility</label>
+            <select id="phone_privacy" name="phone_privacy">
+              <option value="private" <%= selected("phone_privacy", "private") %>>
+                Private
+              </option>
+              <option value="members" <%= selected("phone_privacy", "members") %>>
+                Approved HOSA members
+              </option>
+              <option value="public" <%= selected("phone_privacy", "public") %>>
+                Public
+              </option>
+            </select>
+            <%- fieldError("phone_privacy") %>
+          </div>
+
+          <div class="profile-field">
+            <label for="district_privacy">District visibility</label>
+            <select id="district_privacy" name="district_privacy">
+              <option value="private" <%= selected("district_privacy", "private") %>>
+                Private
+              </option>
+              <option value="members" <%= selected("district_privacy", "members") %>>
+                Approved HOSA members
+              </option>
+              <option value="public" <%= selected("district_privacy", "public") %>>
+                Public
+              </option>
+            </select>
+            <%- fieldError("district_privacy") %>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 7: REVIEW -->
+      <section class="profile-step-panel" data-step-panel="7" hidden>
+        <div class="profile-section-heading">
+          <span>07</span>
+          <div>
+            <h3>Review your information</h3>
+            <p>Check your information before saving your profile.</p>
+          </div>
+        </div>
+
+        <div class="profile-review-grid">
+          <article class="profile-review-card">
+            <h4>Personal information</h4>
+            <dl>
+              <dt>Name</dt>
+              <dd data-review="name"><%= displayName || "Not provided" %></dd>
+            </dl>
+          </article>
+
+          <article class="profile-review-card">
+            <h4>School history</h4>
+            <dl>
+              <dt>School status</dt>
+              <dd data-review="school_status"><%= v.school_status || "Not confirmed" %></dd>
+              <dt>Admission year</dt>
+              <dd data-review="admission_year"><%= v.admission_year || "Not provided" %></dd>
+              <dt>Last class attended</dt>
+              <dd data-review="last_class_attended"><%= v.last_class_attended || "Not provided" %></dd>
+              <dt>Completion year</dt>
+              <dd data-review="completion_year"><%= v.completion_year || v.expected_completion_year || "Not provided" %></dd>
+            </dl>
+            <p class="profile-private-review">
+              Examination index and former teacher details are private school
+              information and are not displayed in this summary.
+            </p>
+          </article>
+
+          <article class="profile-review-card">
+            <h4>Contact information</h4>
+            <dl>
+              <dt>Phone</dt>
+              <dd data-review="phone"><%= v.phone || "Not provided" %></dd>
+              <dt>WhatsApp</dt>
+              <dd data-review="whatsapp_phone"><%= v.whatsapp_phone || "Not provided" %></dd>
+              <dt>District</dt>
+              <dd data-review="district"><%= v.district || "Not provided" %></dd>
+              <dt>Town or city</dt>
+              <dd data-review="town_city"><%= v.town_city === "Other" ? (v.town_city_other || "Other") : (v.town_city || "Not provided") %></dd>
+              <dt>Region</dt>
+              <dd data-review="region"><%= v.region || "Not provided" %></dd>
+              <dt>Nationality</dt>
+              <dd data-review="nationality"><%= v.nationality === "Other" ? (v.nationality_other || "Other") : (v.nationality || "Not provided") %></dd>
+            </dl>
+          </article>
+
+          <article class="profile-review-card">
+            <h4>Professional information</h4>
+            <dl>
+              <dt>Profession</dt>
+              <dd data-review="profession"><%= v.profession || "Not provided" %></dd>
+              <dt>Organisation</dt>
+              <dd data-review="organization"><%= v.organization || "Not provided" %></dd>
+              <dt>Education</dt>
+              <dd data-review="highest_education"><%= v.highest_education || "Not provided" %></dd>
+            </dl>
+          </article>
+
+          <article class="profile-review-card">
+            <h4>Interests</h4>
+            <p data-review="interests">
+              <%= interests.length ? interests.join(", ") : "No interests selected" %>
+            </p>
+          </article>
+
+          <article class="profile-review-card">
+            <h4>Privacy</h4>
+            <dl>
+              <dt>Directory visibility</dt>
+              <dd data-review="public_visibility">
+                <%= v.public_visibility === true || v.public_visibility === "true" ? "Visible" : "Private" %>
+              </dd>
+              <dt>Email visibility</dt>
+              <dd><%= v.email_privacy || "private" %></dd>
+              <dt>Phone visibility</dt>
+              <dd><%= v.phone_privacy || "private" %></dd>
+            </dl>
+          </article>
+        </div>
+
+        <div class="profile-review-confirmation">
+          <p>
+            By saving, you confirm that the information you have supplied is
+            accurate to the best of your knowledge.
+          </p>
+        </div>
+      </section>
+
+      <div class="profile-wizard-actions">
+        <button type="button" class="profile-button profile-button-secondary"
+                data-step-previous hidden>
+          Previous
+        </button>
+        <button type="button" class="profile-button profile-button-primary"
+                data-step-next>
+          Continue
+        </button>
+        <button type="submit" class="profile-button profile-button-primary"
+                data-profile-submit hidden>
+          Save profile
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Account security and data controls -->
+  <section class="profile-panel profile-account-links">
+    <h2>Account security</h2>
+    <p>
+      Manage your registered email, username and password together in Account
+      Credentials.
+    </p>
+    <a href="/dashboard/password" class="profile-button profile-button-secondary">
+      Manage account credentials
+    </a>
+  </section>
+
+  <section class="profile-panel profile-danger-zone">
+    <h2>Data and account controls</h2>
+
+    <div class="profile-danger-item">
+      <div>
+        <h3>Download your information</h3>
+        <p>Request an export of your account information.</p>
+      </div>
+      <a href="/dashboard/export-data"
+         class="profile-button profile-button-secondary">
+        Export my data
+      </a>
+    </div>
+
+    <div class="profile-danger-item">
+      <div>
+        <h3>Delete your account</h3>
+        <p>
+          Account deletion is a serious action and may permanently remove
+          information associated with your account.
+        </p>
+      </div>
+      <form action="/dashboard/delete-account" method="POST"
+            onsubmit="return confirm('Are you sure you want to request account deletion? This action may be permanent.');">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label for="delete_account_password">Confirm your password</label>
+        <input id="delete_account_password" name="password"
+               type="password" autocomplete="current-password" required>
+        <button type="submit" class="profile-button profile-button-danger">
+          Delete account
+        </button>
+      </form>
+    </div>
+  </section>
 </div>
-
-<style>
-  .profile-edit {
-    width: 100%;
-    max-width: 800px;
-    min-width: 0;
-  }
-
-  .profile-edit .card,
-  .profile-edit form {
-    min-width: 0;
-  }
-
-  .profile-edit__grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 var(--space-4);
-  }
-
-  .profile-edit__grid > .field {
-    min-width: 0;
-  }
-
-  .profile-edit .field input,
-  .profile-edit .field select,
-  .profile-edit .field textarea {
-    width: 100%;
-    min-width: 0;
-  }
-
-  @media (max-width: 479px) {
-    .profile-edit__grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .profile-edit .card {
-      padding: var(--space-4);
-    }
-
-    #avatar-form > div {
-      flex-wrap: wrap;
-    }
-
-    #avatar-form input[type="file"] {
-      min-width: 0;
-      max-width: 100%;
-    }
-  }
-</style>

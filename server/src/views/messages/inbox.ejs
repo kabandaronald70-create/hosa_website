@@ -1,0 +1,73 @@
+<div class="messages-page">
+  <div class="messages-page__header">
+    <div>
+      <p class="messages-page__eyebrow">HOSA COMMUNITY</p>
+      <h1>Private Messages</h1>
+      <p class="messages-page__intro">
+        Have a private conversation with another approved HOSA member.
+      </p>
+    </div>
+    <a href="/directory" class="btn btn--ghost">Find members</a>
+  </div>
+
+  <% if (conversations.length === 0) { %>
+    <section class="messages-empty card">
+      <div class="messages-empty__icon" aria-hidden="true">✉</div>
+      <h2>Your inbox is empty</h2>
+      <p>
+        When you start a conversation with another HOSA member,
+        it will appear here.
+      </p>
+      <a href="/directory" class="btn btn--primary">Explore the member directory</a>
+    </section>
+  <% } else { %>
+    <section class="messages-inbox" aria-label="Your conversations">
+      <% conversations.forEach((conversation) => { %>
+        <a
+          class="messages-inbox__item"
+          href="/messages/<%= conversation.id %>"
+          aria-label="Conversation with <%= conversation.peer_name %>"
+        >
+          <div class="messages-inbox__avatar">
+            <% if (conversation.peer_avatar_path) { %>
+              <img
+                src="/dashboard/avatar/<%= conversation.peer_user_id %>"
+                alt=""
+                loading="lazy"
+              >
+            <% } else { %>
+              <span aria-hidden="true"><%= (conversation.peer_name || 'H').charAt(0).toUpperCase() %></span>
+            <% } %>
+          </div>
+
+          <div class="messages-inbox__content">
+            <div class="messages-inbox__topline">
+              <h2><%= conversation.peer_name %></h2>
+              <% if (conversation.last_message_at) { %>
+                <time datetime="<%= new Date(conversation.last_message_at).toISOString() %>">
+                  <%= new Date(conversation.last_message_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) %>
+                </time>
+              <% } %>
+            </div>
+
+            <div class="messages-inbox__preview">
+              <p>
+                <% if (conversation.latest_message) { %>
+                  <%= conversation.latest_message %>
+                <% } else { %>
+                  <span class="messages-muted">No messages yet. Start the conversation.</span>
+                <% } %>
+              </p>
+
+              <% if (Number(conversation.unread_count) > 0) { %>
+                <span class="messages-unread" aria-label="<%= conversation.unread_count %> unread messages">
+                  <%= conversation.unread_count %>
+                </span>
+              <% } %>
+            </div>
+          </div>
+        </a>
+      <% }) %>
+    </section>
+  <% } %>
+</div>

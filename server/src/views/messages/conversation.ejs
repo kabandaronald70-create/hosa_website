@@ -1,0 +1,60 @@
+<div class="messages-page messages-page--conversation">
+  <div class="messages-page__header">
+    <div>
+      <p class="messages-page__eyebrow">PRIVATE CONVERSATION</p>
+      <h1><%= conversation.peer_name %></h1>
+      <p class="messages-page__intro">
+        Messages are private to the conversation participants.
+      </p>
+    </div>
+    <a href="/messages" class="btn btn--ghost">Back to inbox</a>
+  </div>
+
+  <section class="messages-thread card" aria-label="Conversation with <%= conversation.peer_name %>">
+    <% if (messages.length === 0) { %>
+      <div class="messages-thread__empty">
+        <div class="messages-empty__icon" aria-hidden="true">✉</div>
+        <h2>Start the conversation</h2>
+        <p>Send a message to <%= conversation.peer_name %>.</p>
+      </div>
+    <% } else { %>
+      <div class="messages-thread__list" aria-live="polite">
+        <% messages.forEach((message) => { %>
+          <article class="message-bubble <%= message.sender_user_id === currentUserId ? 'message-bubble--mine' : 'message-bubble--theirs' %>">
+            <p class="message-bubble__body"><%= message.body %></p>
+            <div class="message-bubble__meta">
+              <time datetime="<%= new Date(message.created_at).toISOString() %>">
+                <%= new Date(message.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) %>
+              </time>
+              <% if (message.sender_user_id === currentUserId && message.read_at) { %>
+                <span>Read</span>
+              <% } %>
+            </div>
+          </article>
+        <% }) %>
+      </div>
+    <% } %>
+
+    <form class="messages-compose" method="post" action="/messages/<%= conversation.id %>">
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+
+      <div class="field">
+        <label for="message-body">Your message</label>
+        <textarea
+          id="message-body"
+          name="body"
+          rows="4"
+          maxlength="2000"
+          required
+          placeholder="Write a private message..."
+        ></textarea>
+        <span class="field-hint">Maximum 2,000 characters. Please keep conversations respectful.</span>
+      </div>
+
+      <div class="messages-compose__actions">
+        <a href="/directory" class="btn btn--ghost btn--sm">Member directory</a>
+        <button type="submit" class="btn btn--primary">Send message</button>
+      </div>
+    </form>
+  </section>
+</div>

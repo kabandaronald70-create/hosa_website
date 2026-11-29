@@ -36,8 +36,6 @@
   <a href="/stories/<%= data.slug || data.id %>" class="btn btn--ghost" style="flex-grow: 1;">Read</a>
 <% } else if (type === 'opportunity') { %>
   <a href="/jobs" class="btn btn--ghost" style="flex-grow: 1;">View</a>
-<% } else if (type === 'member') { %>
-  <a href="/directory/<%= data.seed_ref || data.id %>" class="btn btn--ghost" style="flex-grow: 1;">View Profile</a>
 <% } %>
               
                             <button type="button" class="btn btn--danger" 
@@ -59,4 +57,3 @@
 <% renderGroup('Events', grouped.events, 'event'); %>
 <% renderGroup('Stories', grouped.stories, 'story'); %>
 <% renderGroup('Opportunities', grouped.opportunities, 'opportunity'); %>
-<% renderGroup('Members', grouped.members, 'member'); %>

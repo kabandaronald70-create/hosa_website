@@ -2,17 +2,47 @@ import { query } from "../config/db.js";
 
 export async function getProfileByUserId(userId) {
   const { rows } = await query(
-    `SELECT user_id, first_name, last_name, display_name, graduation_year,
-            biography, profession, organization, district, country_code,
-            phone, preferred_contact, skills, interests, career_history,
-            mentor_opt_in, public_visibility,
-            email_privacy, phone_privacy, district_privacy,
-            avatar_path, verified_at, created_at, updated_at
-       FROM member_profiles
-      WHERE user_id = $1
+    `SELECT
+        mp.*,
+        u.email AS account_email,
+        u.username AS account_username,
+
+        (
+          SELECT json_build_object(
+            'admission_year', sr.admission_year,
+            'completion_year', sr.completion_year,
+            'expected_completion_year', sr.expected_completion_year,
+            'last_class_attended', sr.last_class_attended,
+            'last_class_explanation', sr.last_class_explanation,
+            'school_house', sr.school_house,
+            'school_house_other', sr.school_house_other,
+            'examination_level', sr.examination_level,
+            'examination_level_other', sr.examination_level_other,
+            'examination_year', sr.examination_year,
+            'examination_index_number', sr.examination_index_number,
+            'former_teacher', sr.former_teacher,
+            'school_status', sr.school_status
+          )
+          FROM school_records sr
+          WHERE sr.user_id = mp.user_id
+        ) AS school_record,
+
+        COALESCE(
+          (
+            SELECT json_agg(mi.interest ORDER BY mi.interest)
+            FROM member_interests mi
+            WHERE mi.user_id = mp.user_id
+          ),
+          '[]'::json
+        ) AS selected_interests
+
+      FROM member_profiles mp
+      JOIN users u ON u.id = mp.user_id
+      WHERE mp.user_id = $1
       LIMIT 1`,
     [userId],
   );
+
   return rows[0] || null;
 }
 export async function getPublicAvatarProfileByUserId(userId) {

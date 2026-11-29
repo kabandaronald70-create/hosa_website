@@ -7,6 +7,7 @@ import {
 } from "../validators/authValidators.js";
 
 import { logger } from "../utils/logger.js";
+import { env } from "../config/env.js";
 
 import {
   EAST_AFRICAN_COUNTRIES,
@@ -346,7 +347,7 @@ export function logout(req, res, next) {
   req.session.destroy((err) => {
     if (err) return next(err);
 
-    res.clearCookie("hosa.sid");
+    res.clearCookie(env.session.name);
     return res.redirect("/");
   });
 }
@@ -359,6 +360,8 @@ function sanitizeNext(value) {
   if (typeof value !== "string") return null;
   if (!value.startsWith("/")) return null;
   if (value.startsWith("//")) return null;
+  if (value.includes("\\")) return null;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
 
   return value;
 }

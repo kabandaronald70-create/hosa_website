@@ -335,7 +335,7 @@ export const registerSchema = z
         "career_development",
         "business_opportunities",
         "sports_recreation",
-        "community_service",
+
         "school_development",
         "fundraising",
         "leadership",

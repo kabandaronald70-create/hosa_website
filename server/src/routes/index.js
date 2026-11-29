@@ -14,6 +14,8 @@ import superAdminRoutes from "./superAdminRoutes.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireApproved } from "../middleware/requireApproved.js";
 import regionalRoutes from "./regional.js";
+import messagesRoutes from "./messages.js";
+import { serveAvatar } from "../controllers/profileController.js";
 
 const router = Router();
 
@@ -21,9 +23,16 @@ router.use(apiPublicRoutes);
 router.use(styleguideRoutes);
 router.use(authRoutes);
 
-// Every member dashboard page requires login + membership approval.
+// Public avatar serving.
+// The controller enforces public profile eligibility.
+router.get("/dashboard/avatar/me", requireAuth, serveAvatar);
+router.get("/dashboard/avatar/:userId", serveAvatar);
+
+// Every other member dashboard page requires login + membership approval.
 // Unapproved members are redirected to the pending-approval page.
 router.use("/dashboard", requireAuth, requireApproved);
+
+router.use("/messages", requireAuth, requireApproved, messagesRoutes);
 
 router.use(profileRoutes);
 router.use(submissionRoutes);

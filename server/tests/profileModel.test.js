@@ -6,7 +6,10 @@ const db = vi.hoisted(() => ({
 
 vi.mock("../src/config/db.js", () => db);
 
-import { getPublicAvatarProfileByUserId } from "../src/models/profileModel.js";
+import {
+  getProfileByUserId,
+  getPublicAvatarProfileByUserId,
+} from "../src/models/profileModel.js";
 
 describe("Public avatar profile lookup", () => {
   beforeEach(() => {
@@ -49,5 +52,60 @@ describe("Public avatar profile lookup", () => {
 
     expect(db.query).toHaveBeenCalledTimes(1);
     expect(db.query.mock.calls[0][1]).toEqual(["pending-member-id"]);
+  });
+});
+
+describe("Private member profile lookup", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("loads profile, account identity, school record and interests", async () => {
+    const profile = {
+      user_id: "member-123",
+      first_name: "Sarah",
+      other_name: "Grace",
+      last_name: "Kato",
+      account_email: "sarah@example.com",
+      account_username: "sarah.kato",
+      school_record: {
+        admission_year: 2018,
+        completion_year: 2023,
+        expected_completion_year: null,
+        school_status: "old_student",
+        examination_level: "UACE",
+        examination_index_number: "U1234/001",
+      },
+      selected_interests: ["mentorship", "networking"],
+    };
+
+    db.query.mockResolvedValueOnce({
+      rows: [profile],
+    });
+
+    await expect(getProfileByUserId("member-123")).resolves.toEqual(profile);
+
+    expect(db.query).toHaveBeenCalledTimes(1);
+
+    const [sql, params] = db.query.mock.calls[0];
+
+    expect(sql).toContain("FROM member_profiles mp");
+    expect(sql).toContain("JOIN users u ON u.id = mp.user_id");
+    expect(sql).toContain("u.email AS account_email");
+    expect(sql).toContain("u.username AS account_username");
+    expect(sql).toContain("FROM school_records sr");
+    expect(sql).toContain("FROM member_interests mi");
+    expect(params).toEqual(["member-123"]);
+  });
+
+  it("returns null when the member profile does not exist", async () => {
+    db.query.mockResolvedValueOnce({
+      rows: [],
+    });
+
+    await expect(getProfileByUserId("missing-member")).resolves.toBeNull();
+
+    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(db.query.mock.calls[0][1]).toEqual(["missing-member"]);
   });
 });

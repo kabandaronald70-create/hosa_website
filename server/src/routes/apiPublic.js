@@ -1,3 +1,10 @@
+import {
+  getMemberInteractions,
+  postMemberLike,
+  deleteMemberLike,
+  postMemberFollow,
+  deleteMemberFollow,
+} from "../controllers/memberInteractionController.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { requireAuth } from "../middleware/auth.js";
@@ -36,6 +43,17 @@ const apiLimiter = rateLimit({
 });
 
 router.use("/api", apiLimiter);
+const memberInteractionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: (req, res) => {
+    res.status(429).json({
+      error: "Too many member interactions. Please try again later.",
+    });
+  },
+});
 
 router.get("/api/health", (req, res) => {
   res.json({
@@ -53,6 +71,39 @@ router.get("/api/events/:slug", getEvent);
 router.get("/api/stories", getStories);
 router.get("/api/opportunities", getOpportunities);
 
+// Member interaction reads and actions
+router.get(
+  "/api/members/:id/interactions",
+  getMemberInteractions,
+);
+
+router.post(
+  "/api/members/:id/like",
+  requireAuth,
+  memberInteractionLimiter,
+  postMemberLike,
+);
+
+router.delete(
+  "/api/members/:id/like",
+  requireAuth,
+  memberInteractionLimiter,
+  deleteMemberLike,
+);
+
+router.post(
+  "/api/members/:id/follow",
+  requireAuth,
+  memberInteractionLimiter,
+  postMemberFollow,
+);
+
+router.delete(
+  "/api/members/:id/follow",
+  requireAuth,
+  memberInteractionLimiter,
+  deleteMemberFollow,
+);
 // Current user (works for guests too)
 router.get("/api/me", getMe);
 

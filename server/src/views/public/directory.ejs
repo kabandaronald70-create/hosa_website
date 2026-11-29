@@ -1,459 +1,370 @@
-<header style="margin-bottom: var(--space-6);">
-  <h1>Alumni Directory</h1>
-  <p>Find and connect with former students of Highway Secondary School.</p>
+<header class="directory-header">
+  <div>
+    <span class="directory-eyebrow">HOSA COMMUNITY</span>
+    <h1>Alumni Directory</h1>
+    <p>Find and connect with former students of Highway Secondary School.</p>
+  </div>
 </header>
 
 <div class="directory-layout">
-  <aside class="card filter-sidebar" style="align-self: start;">
-    <h2 style="font-size: var(--text-lg); margin-bottom: var(--space-3);">Filters</h2>
-    
+  <aside class="card filter-sidebar">
+    <div class="directory-filter-heading">
+      <h2>Find Members</h2>
+      <span aria-hidden="true">⌕</span>
+    </div>
+
     <form method="GET" action="/directory">
-      <div class="filter-grid">
-        <div class="field" style="margin-bottom: 0;">
-          <label for="q">Search by name</label>
-          <input type="search" id="q" name="q" value="<%= filters.q %>" placeholder="e.g. Sarah">
-        </div>
+<div class="filter-grid">
+  <div class="field">
+    <label for="q">Search by name</label>
+    <input
+      type="search"
+      id="q"
+      name="q"
+      value="<%= filters.q %>"
+      placeholder="Enter a member's name"
+    >
+  </div>
 
-        <div class="field" style="margin-bottom: 0;">
-          <label for="district">District</label>
-          <select id="district" name="district">
-            <option value="">All districts</option>
-            <% districts.forEach((d) => { %>
-              <option value="<%= d %>" <%= filters.district === d ? 'selected' : '' %>><%= d %></option>
-            <% }) %>
-          </select>
-        </div>
+  <div class="field">
+    <label for="year">Year of completion</label>
+    <select id="year" name="year">
+      <option value="">All years</option>
+      <% for (let y = 2001; y <= 2050; y += 1) { %>
+        <option
+          value="<%= y %>"
+          <%= Number(filters.year) === y ? 'selected' : '' %>
+        >
+          <%= y %>
+        </option>
+      <% } %>
+    </select>
+  </div>
 
-        <div class="field" style="margin-bottom: 0;">
-          <label for="profession">Profession</label>
-          <select id="profession" name="profession">
-            <option value="">All professions</option>
-            <% professions.forEach((p) => { %>
-              <option value="<%= p %>" <%= filters.profession === p ? 'selected' : '' %>><%= p %></option>
-            <% }) %>
-          </select>
-        </div>
+  <div class="field">
+    <label for="region">Region</label>
+    <select id="region" name="region">
+      <option value="">All regions</option>
+      <% regions.forEach((r) => { %>
+        <option
+          value="<%= r %>"
+          <%= filters.region === r ? 'selected' : '' %>
+        >
+          <%= r %>
+        </option>
+      <% }) %>
+    </select>
+  </div>
 
-        <div class="field" style="flex-direction: row; align-items: center; gap: var(--space-2); margin-bottom: 0; padding-top: var(--space-4);">
-          <input type="checkbox" id="mentor" name="mentor" value="1" <%= filters.mentorOnly ? 'checked' : '' %> style="min-height: auto;">
-          <label for="mentor" style="margin: 0; font-weight: normal;">Mentors only</label>
-        </div>
-      </div>
+  <div class="field">
+    <label for="district">District / City</label>
+    <select id="district" name="district">
+      <option value="">All districts / cities</option>
+      <% districts.forEach((d) => { %>
+        <option
+          value="<%= d %>"
+          <%= filters.district === d ? 'selected' : '' %>
+        >
+          <%= d %>
+        </option>
+      <% }) %>
+    </select>
+  </div>
+
+  <div class="field">
+    <label for="profession">Profession</label>
+    <select id="profession" name="profession">
+      <option value="">All professions</option>
+      <% professions.forEach((p) => { %>
+        <option
+          value="<%= p %>"
+          <%= filters.profession === p ? 'selected' : '' %>
+        >
+          <%= p %>
+        </option>
+      <% }) %>
+    </select>
+  </div>
+
+  <div class="directory-mentor-filter">
+    <input
+      type="checkbox"
+      id="mentor"
+      name="mentor"
+      value="1"
+      <%= filters.mentorOnly ? 'checked' : '' %>
+    >
+    <label for="mentor">Mentors only</label>
+  </div>
+</div>
 
       <div class="filter-actions">
-        <button type="submit" class="btn btn--primary" style="width: 100%;">Apply</button>
-        <a href="/directory" class="btn btn--ghost" style="width: 100%; text-align: center;">Reset</a>
+        <button type="submit" class="btn btn--primary">Apply filters</button>
+        <a href="/directory" class="btn btn--ghost">Clear filters</a>
       </div>
     </form>
   </aside>
 
-  <div class="directory-results">
-    <p style="color: var(--muted); margin-bottom: var(--space-4);">
-      <strong><%= pagination.total %></strong> member<%= pagination.total === 1 ? '' : 's' %> found
-    </p>
+  <main class="directory-results">
+    <div class="directory-results-heading">
+      <div>
+        <h2>HOSA Members</h2>
+        <p>
+          <strong><%= pagination.total %></strong>
+          member<%= pagination.total === 1 ? '' : 's' %> found
+        </p>
+      </div>
+    </div>
 
     <% if (members.length === 0) { %>
-      <div class="empty-state">
-        <p class="empty-state__title">No alumni match your filters.</p>
-        <p>Try broadening your search.</p>
-        <a href="/directory" class="btn btn--ghost" style="margin-top: var(--space-4);">Clear filters</a>
+      <div class="empty-state directory-empty-state">
+        <p class="empty-state__title">No members found</p>
+        <p>Try changing your search terms or removing some filters.</p>
+        <a href="/directory" class="btn btn--primary">View all members</a>
       </div>
     <% } else { %>
+
       <div class="directory-card-grid">
-        <% members.forEach((m) => { %>
-          
-          <article class="card hosa-member-card">
-            <!-- Header -->
-            <div class="hosa-member-card__header">
-              <div class="hosa-member-card__cap">🎓</div>
-              <div class="hosa-member-card__identity">
-                <strong class="hosa-member-card__name">
-                  <%= m.display_name || `${m.first_name} ${m.last_name}` %>
-                </strong>
-                <span class="hosa-member-card__class">
-                  Class of <%= m.graduation_year || '—' %>
-                </span>
-              </div>
-            </div>
+        <% members.forEach((m) => {
+          const fullName = (
+            m.display_name ||
+            [m.first_name, m.other_name, m.last_name]
+              .filter(Boolean)
+              .join(" ")
+          ).trim();
 
-            <!-- Body -->
-            <div class="hosa-member-card__body">
-              <div class="hosa-member-card__image-container">
-                <% if (m.avatar_path) { %>
-                  <img
-                    src="/dashboard/avatar/<%= m.user_id %>"
-                    alt="<%= m.first_name %>"
-                    class="hosa-member-card__avatar"
-                  >
-                <% } else { %>
-                  <div class="hosa-member-card__avatar hosa-member-card__avatar--placeholder">
-                    <%= (m.first_name || m.display_name || '?')[0].toUpperCase() %>
-                  </div>
-                <% } %>
-              </div>
+          const directoryYear =
+            m.directory_year ?? m.graduation_year ?? null;
 
-              <div class="hosa-member-card__details">
-                <div class="hosa-member-card__detail-item">
-                  <span class="hosa-member-card__icon">📍</span>
-                  <span><%= m.district || 'Mityana' %>, <%= m.country_code || 'UG' %></span>
+          const locationParts = [
+            m.district,
+            m.country_code
+          ].filter(Boolean);
+
+          const location = locationParts.join(", ");
+
+          const initials = [
+            m.first_name,
+            m.other_name,
+            m.last_name
+          ]
+            .filter(Boolean)
+            .map((part) => part.charAt(0))
+            .join("")
+            .slice(0, 2)
+            .toUpperCase();
+        %>
+
+          <article class="directory-member-card">
+            <div class="directory-member-card__portrait">
+
+              <% if (m.avatar_path) { %>
+                <img
+                  class="directory-member-card__image"
+                  src="/dashboard/avatar/<%= m.user_id %>"
+                  alt="Profile photograph of <%= fullName %>"
+                  loading="lazy"
+                >
+              <% } else { %>
+                <div
+                  class="directory-member-card__placeholder"
+                  aria-label="No profile photograph available"
+                >
+                  <span><%= initials || "H" %></span>
                 </div>
-                <% if (m.account_email) { %>
-                  <div class="hosa-member-card__detail-item">
-                    <span class="hosa-member-card__icon">✉️</span>
-                    <a href="mailto:<%= m.account_email %>" class="hosa-member-card__link"><%= m.account_email %></a>
+              <% } %>
+
+              <div class="directory-member-card__gradient"></div>
+
+              <a
+                class="directory-member-card__view"
+                href="/directory/<%= m.seed_ref || m.user_id %>"
+                aria-label="View <%= fullName %>'s profile"
+              >
+                View Profile <span aria-hidden="true">→</span>
+              </a>
+
+              <div
+                class="directory-member-card__social-actions"
+                data-directory-interactions
+                data-member-id="<%= m.user_id %>"
+                aria-label="Interact with <%= fullName %>'s profile"
+              >
+                <div class="directory-member-card__social-stats">
+                  <span>
+                    <span aria-hidden="true">♥</span>
+                    <span data-directory-like-count><%= m.interactions ? Number(m.interactions.like_count) : "—" %></span>
+                    <span class="sr-only">likes</span>
+                  </span>
+                  <span>
+                    <span aria-hidden="true">●</span>
+                    <span data-directory-follower-count><%= m.interactions ? Number(m.interactions.follower_count) : "—" %></span>
+                    <span class="sr-only">followers</span>
+                  </span>
+                </div>
+
+                <% if (m.canInteract) { %>
+                  <div class="directory-member-card__social-buttons">
+                    <button
+                      type="button"
+                      class="directory-member-card__social-button"
+                      data-directory-action="like"
+                      aria-pressed="<%= m.interactions?.viewer_liked === true %>"
+                    >
+                      <span aria-hidden="true">♥</span>
+                      <span data-directory-like-label><%= m.interactions?.viewer_liked === true ? "Unlike" : "Like" %></span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="directory-member-card__social-button"
+                      data-directory-action="follow"
+                      aria-pressed="<%= m.interactions?.viewer_following === true %>"
+                    >
+                      <span aria-hidden="true">+</span>
+                      <span data-directory-follow-label><%= m.interactions?.viewer_following === true ? "Following" : "Follow" %></span>
+                    </button>
+
+                    <a
+                      class="directory-member-card__social-button directory-member-card__message-button"
+                      href="/messages/new/<%= m.user_id %>"
+                      aria-label="Send a private message to <%= fullName %>"
+                    >
+                      <span aria-hidden="true">✉</span>
+                      <span>Message</span>
+                    </a>
                   </div>
                 <% } %>
-                <% if (m.mentor_opt_in) { %>
-                  <div class="hosa-member-card__detail-item">
-                    <span class="hosa-member-card__icon">👤</span>
-                    <span class="badge badge--gold hosa-member-card__mentor-badge">MENTOR</span>
-                  </div>
+
+                <span
+                  class="directory-member-card__interaction-status"
+                  data-directory-interaction-status
+                  role="status"
+                  aria-live="polite"
+                ></span>
+              </div>
+
+              <div class="directory-member-card__identity">
+                <h3>
+                  <%= fullName %>
+                  <% if (m.verified_at) { %>
+                    <span
+                      class="directory-member-card__verified"
+                      title="Verified member"
+                      aria-label="Verified member"
+                    >✓</span>
+                  <% } %>
+                </h3>
+
+                <% if (directoryYear) { %>
+                  <p class="directory-member-card__year">
+                    <% if (m.school_status === "current_student") { %>
+                      Expected completion <%= directoryYear %>
+                    <% } else { %>
+                      Class of <%= directoryYear %>
+                    <% } %>
+                  </p>
+                <% } %>
+
+                <% if (location) { %>
+                  <p class="directory-member-card__location">
+                    <span aria-hidden="true">⌖</span>
+                    <%= location %>
+                  </p>
                 <% } %>
               </div>
             </div>
-            
-            <!-- Actions -->
-            <div class="hosa-member-card__footer">
-              <div class="hosa-member-card__actions">
-                <button type="button" class="btn btn--ghost hosa-member-card__btn hosa-member-card__btn--like" data-save="member" data-id="<%= m.user_id %>">
-                  <span class="hosa-member-card__btn-icon">❤️</span> Like
-                </button>
-                <a href="/directory/<%= m.seed_ref || m.user_id %>" class="btn btn--primary hosa-member-card__btn hosa-member-card__btn--follow">
-                  <span class="hosa-member-card__btn-icon">👤+</span> View Profile
-                </a>
-              </div>
-              <div class="hosa-member-card__wave"></div>
+
+            <div class="directory-member-card__footer">
+              <% if (m.profession) { %>
+                <p class="directory-member-card__profession">
+                  <%= m.profession %>
+                </p>
+              <% } %>
+
+              <% if (m.organization) { %>
+                <p class="directory-member-card__organization">
+                  <%= m.organization %>
+                </p>
+              <% } %>
+
+              <% if (m.mentor_opt_in) { %>
+                <span class="directory-member-card__mentor">
+                  Available for mentorship
+                </span>
+              <% } %>
             </div>
           </article>
-          
+
         <% }) %>
       </div>
 
-      <% if (pagination.pages > 1) { %>
-        <nav class="hosa-pagination" aria-label="Pagination">
-          <div class="hosa-pagination__status">
-            Page <strong><%= pagination.page %></strong> of <strong><%= pagination.pages %></strong>
+<% if (pagination.pages > 1) {
+  const previousParams = new URLSearchParams();
+  const nextParams = new URLSearchParams();
+
+  if (filters.q) {
+    previousParams.set("q", filters.q);
+    nextParams.set("q", filters.q);
+  }
+
+  if (filters.year) {
+    previousParams.set("year", String(filters.year));
+    nextParams.set("year", String(filters.year));
+  }
+
+  if (filters.region) {
+    previousParams.set("region", filters.region);
+    nextParams.set("region", filters.region);
+  }
+
+  if (filters.district) {
+    previousParams.set("district", filters.district);
+    nextParams.set("district", filters.district);
+  }
+
+  if (filters.profession) {
+    previousParams.set("profession", filters.profession);
+    nextParams.set("profession", filters.profession);
+  }
+
+  if (filters.mentorOnly) {
+    previousParams.set("mentor", "1");
+    nextParams.set("mentor", "1");
+  }
+
+  previousParams.set("page", String(pagination.page - 1));
+  nextParams.set("page", String(pagination.page + 1));
+%>
+
+        <nav class="directory-pagination" aria-label="Directory pagination">
+          <div class="directory-pagination__status">
+            Page <strong><%= pagination.page %></strong>
+            of <strong><%= pagination.pages %></strong>
           </div>
-          <div class="hosa-pagination__actions">
+
+          <div class="directory-pagination__actions">
             <% if (pagination.page > 1) { %>
-              <a href="?<%= new URLSearchParams({ ...filters, page: pagination.page - 1 }).toString() %>" class="btn btn--ghost">← Previous</a>
+              <a
+                href="/directory?<%= previousParams.toString() %>"
+                class="btn btn--ghost"
+              >
+                ← Previous
+              </a>
             <% } %>
+
             <% if (pagination.page < pagination.pages) { %>
-              <a href="?<%= new URLSearchParams({ ...filters, page: pagination.page + 1 }).toString() %>" class="btn btn--primary">Next →</a>
+              <a
+                href="/directory?<%= nextParams.toString() %>"
+                class="btn btn--primary"
+              >
+                Next →
+              </a>
             <% } %>
           </div>
         </nav>
+
       <% } %>
-<% } %>
-  </div>
+    <% } %>
+  </main>
 </div>
-
-<style>
-  .directory-layout {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: var(--space-6);
-    min-width: 0;
-    width: 100%;
-  }
-
-  .filter-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-
-  .filter-grid > .field {
-    min-width: 0;
-  }
-
-  .filter-grid > .field:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .filter-grid select {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .filter-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2);
-    margin-top: var(--space-4);
-  }
-
-  .directory-results {
-    min-width: 0;
-    width: 100%;
-  }
-
-  .directory-card-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-    justify-items: stretch;
-    gap: var(--space-6);
-    width: 100%;
-    max-width: 100%;
-    margin-inline: auto;
-  }
-
-  /* --- HOSA Member Card Redesign --- */
-  .hosa-member-card {
-    padding: 0 !important;
-    overflow: hidden;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    background: #f8fbff;
-    border: none !important;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.08) !important;
-    border-radius: 24px !important;
-  }
-
-  .hosa-member-card__header {
-    background: #0a2b5e;
-    color: white;
-    padding: var(--space-4) var(--space-5);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: relative;
-    z-index: 2;
-  }
-
-  .hosa-member-card__identity {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .hosa-member-card__name {
-    font-size: var(--text-lg);
-    font-weight: 700;
-    line-height: 1.2;
-  }
-
-  .hosa-member-card__class {
-    font-size: var(--text-sm);
-    opacity: 0.9;
-  }
-
-  .hosa-member-card__body {
-    padding: var(--space-5);
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    background-image: radial-gradient(circle at 80% 80%, rgba(10, 43, 94, 0.03) 0%, transparent 50%);
-  }
-
-  .hosa-member-card__image-container {
-    width: 100%;
-    margin-bottom: var(--space-5);
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-  }
-
-  .hosa-member-card__avatar {
-    width: 100%;
-    aspect-ratio: 4/3;
-    object-fit: cover;
-    display: block;
-    transition: transform 0.3s ease;
-  }
-
-  .hosa-member-card:hover .hosa-member-card__avatar {
-    transform: scale(1.05);
-  }
-
-  .hosa-member-card__avatar--placeholder {
-    width: 100%;
-    aspect-ratio: 4/3;
-    display: grid;
-    place-items: center;
-    background: var(--gold);
-    color: var(--ink);
-    font-size: 64px;
-    font-weight: 700;
-  }
-
-  .hosa-member-card__details {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .hosa-member-card__detail-item {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    font-size: var(--text-sm);
-    color: #0a2b5e;
-    font-weight: 500;
-  }
-
-  .hosa-member-card__icon {
-    width: 28px;
-    height: 28px;
-    background: #0a2b5e;
-    color: white;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 14px;
-    flex-shrink: 0;
-  }
-
-  .hosa-member-card__link {
-    color: #0a2b5e;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
-  .hosa-member-card__mentor-badge {
-    background: #ffd700;
-    color: #856404;
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-weight: 700;
-    font-size: 10px;
-    letter-spacing: 0.5px;
-  }
-
-  .hosa-member-card__footer {
-    padding: 0 var(--space-5) var(--space-6);
-    position: relative;
-    overflow: hidden;
-  }
-
-  .hosa-member-card__actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
-    position: relative;
-    z-index: 2;
-  }
-
-  .hosa-member-card__btn {
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: var(--text-sm);
-    min-height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    transition: all 0.2s ease;
-  }
-
-  .hosa-member-card__btn--like {
-    background: white;
-    border: 2px solid #0a2b5e;
-    color: #0a2b5e;
-  }
-
-  .hosa-member-card__btn--follow {
-    background: #0a2b5e;
-    color: white;
-    border: none;
-  }
-
-  .hosa-member-card__btn--follow:hover {
-    background: #082148;
-    transform: translateY(-2px);
-  }
-
-  .hosa-member-card__btn--like:hover {
-    background: #f0f7ff;
-    transform: translateY(-2px);
-  }
-
-  .hosa-member-card__wave {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    height: 40px;
-    background: linear-gradient(135deg, transparent 40%, #ffd700 40%, #ffd700 45%, transparent 45%);
-    background-size: 20px 40px;
-    opacity: 0.3;
-    pointer-events: none;
-  }
-
-  /* --- Pagination Redesign --- */
-  .hosa-pagination {
-    margin-top: var(--space-8);
-    padding: var(--space-4);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    background: white;
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .hosa-pagination__status {
-    color: var(--muted);
-    font-size: var(--text-sm);
-  }
-
-  .hosa-pagination__actions {
-    display: flex;
-    gap: var(--space-3);
-  }
-
-  @media (min-width: 640px) {
-    .hosa-pagination {
-      flex-direction: row;
-      justify-content: space-between;
-    }
-
-    .filter-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .filter-grid > .field:first-child {
-      grid-column: auto;
-    }
-
-    .filter-actions {
-      grid-template-columns: 1fr;
-    }
-
-    .directory-card-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 1200px) {
-    .directory-card-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 900px) {
-    .directory-layout {
-      grid-template-columns: 260px 1fr;
-    }
-    .filter-sidebar {
-      position: sticky;
-      top: calc(var(--topbar-h) + var(--space-4));
-    }
-  }
-
-  @media (max-width: 359px) {
-    .filter-grid,
-    .filter-actions {
-      grid-template-columns: 1fr;
-    }
-
-    .filter-grid > .field:first-child {
-      grid-column: auto;
-    }
-  }
-</style>

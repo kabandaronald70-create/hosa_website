@@ -64,7 +64,10 @@
       <span class="sidebar__link-icon">💼</span> My Businesses
     </a>
     
-    <a href="/notifications" class="sidebar__link" <%= activePath === '/notifications' ? 'aria-current="page"' : '' %>>
+        <a href="/messages" class="sidebar__link" <%= activePath.startsWith('/messages') ? 'aria-current="page"' : '' %>>
+      <span class="sidebar__link-icon">✉</span> Private Messages
+    </a>
+<a href="/notifications" class="sidebar__link" <%= activePath === '/notifications' ? 'aria-current="page"' : '' %>>
       <span class="sidebar__link-icon">🔔</span> Notifications
     </a>
     

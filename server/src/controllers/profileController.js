@@ -1,13 +1,16 @@
-import {
+﻿import {
   getProfileByUserId,
   getPublicAvatarProfileByUserId,
   profileCompletion,
 } from "../models/profileModel.js";
+import { invalidateOtherSessions } from "../services/profileService.js";
+import { saveMemberProfile } from "../services/profileUpdateService.js";
 import {
-  saveProfile,
-  changePassword,
-  invalidateOtherSessions,
-} from "../services/profileService.js";
+  EAST_AFRICAN_COUNTRIES,
+  UGANDA_DISTRICTS,
+  UGANDA_CITIES,
+  NATIONALITY_OPTIONS,
+} from "../constants/registrationOptions.js";
 import {
   uploadUserAvatar,
   deleteUserAvatar,
@@ -15,26 +18,171 @@ import {
 } from "../services/avatarService.js";
 import {
   profileSchema,
-  passwordChangeSchema,
   flattenZodError,
+  accountCredentialsSchema,
 } from "../validators/profileValidators.js";
 import { logger } from "../utils/logger.js";
 import { query } from "../config/db.js";
 import { findUserById } from "../models/userModel.js";
 import { verifyPassword } from "../services/passwordService.js";
+import { updateAccountCredentials } from "../services/accountCredentialsService.js";
 
 // ---------------------------------------------------------------------------
 // Profile edit
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Profile edit
+// ---------------------------------------------------------------------------
+function normalizeProfileEditValues(profile = {}) {
+  const school = profile.school_record || {};
+
+  const values = {
+    ...profile,
+
+    // Flatten the nested school record for the form.
+    school_status: school.school_status ?? "",
+    admission_year: school.admission_year ?? "",
+    last_class_attended: school.last_class_attended ?? "",
+    last_class_explanation: school.last_class_explanation ?? "",
+    completion_year: school.completion_year ?? "",
+    expected_completion_year: school.expected_completion_year ?? "",
+    school_house: school.school_house ?? "",
+    school_house_other: school.school_house_other ?? "",
+    examination_level: school.examination_level ?? "",
+    examination_level_other: school.examination_level_other ?? "",
+    examination_year: school.examination_year ?? "",
+    examination_index_number: school.examination_index_number ?? "",
+    former_teacher: school.former_teacher ?? "",
+
+    // Restore selected interests from the database.
+    interests: Array.isArray(profile.selected_interests)
+      ? profile.selected_interests
+      : [],
+  };
+
+  // Restore custom town/city values using the "Other" option.
+  const townCity = String(profile.town_city ?? "").trim();
+
+  if (townCity && !UGANDA_CITIES.includes(townCity)) {
+    values.town_city = "Other";
+    values.town_city_other = townCity;
+  } else {
+    values.town_city = townCity;
+    values.town_city_other = "";
+  }
+
+  // Restore custom nationality values using the "Other" option.
+  const nationality = String(profile.nationality ?? "").trim();
+  const knownNationalities = NATIONALITY_OPTIONS.map((option) =>
+    typeof option === "string" ? option : option.name,
+  );
+
+  if (nationality && !knownNationalities.includes(nationality)) {
+    values.nationality = "Other";
+    values.nationality_other = nationality;
+  } else {
+    values.nationality = nationality;
+    values.nationality_other = "";
+  }
+
+  return values;
+}
+
+function profileEditOptions() {
+  return {
+    eastAfricanCountries: EAST_AFRICAN_COUNTRIES,
+    ugandaDistricts: UGANDA_DISTRICTS,
+    ugandaCities: UGANDA_CITIES,
+    nationalityOptions: NATIONALITY_OPTIONS,
+
+    regions: ["Eastern", "Central", "Western", "Northern"],
+
+    schoolStatuses: [
+      ["current_student", "Current student"],
+      ["old_student", "Old student / alumnus"],
+    ],
+
+    schoolClasses: [
+      ["S1", "Senior 1"],
+      ["S2", "Senior 2"],
+      ["S3", "Senior 3"],
+      ["S4", "Senior 4"],
+      ["S5", "Senior 5"],
+      ["S6", "Senior 6"],
+      ["other", "Other"],
+      ["not_sure", "Not sure"],
+    ],
+
+    schoolHouses: [
+      "Nyerere",
+      "Nkrumah",
+      "Muteesa",
+      "Lumumba",
+      "Mandela",
+      "Other",
+    ],
+
+    examinationLevels: [
+      ["UCE", "UCE"],
+      ["UACE", "UACE"],
+      ["other", "Other"],
+      ["not_applicable", "Not applicable"],
+    ],
+
+    employmentOptions: [
+      ["employed", "Employed"],
+      ["self_employed", "Self-employed"],
+      ["unemployed", "Unemployed"],
+      ["student", "Student"],
+      ["retired", "Retired"],
+      ["other", "Other"],
+    ],
+
+    educationOptions: [
+      ["primary", "Primary"],
+      ["secondary", "Secondary"],
+      ["certificate", "Certificate"],
+      ["diploma", "Diploma"],
+      ["bachelors", "Bachelor's degree"],
+      ["postgraduate_diploma", "Postgraduate diploma"],
+      ["masters", "Master's degree"],
+      ["doctorate", "Doctorate"],
+      ["other", "Other"],
+    ],
+
+    contactOptions: [
+      ["email", "Email"],
+      ["phone", "Phone"],
+      ["whatsapp", "WhatsApp"],
+      ["none", "Do not contact me directly"],
+    ],
+
+    interestOptions: [
+      ["mentorship", "Mentorship"],
+      ["networking", "Networking"],
+      ["career_development", "Career development"],
+      ["business_opportunities", "Business opportunities"],
+      ["sports_recreation", "Sports and recreation"],
+      ["school_development", "School development"],
+      ["fundraising", "Fundraising"],
+      ["leadership", "Leadership"],
+      ["events", "Events"],
+    ],
+  };
+}
+
 export async function showEditProfile(req, res, next) {
   try {
     const profile = await getProfileByUserId(req.user.id);
+
     res.render("profile/edit", {
       title: "Edit profile — HOSA",
-      values: profile || {},
+      profileEditPage: true,
+      values: normalizeProfileEditValues(profile || {}),
       fieldErrors: {},
-      layout: "layouts/app", // ← Added layout
+      ...profileEditOptions(),
+      layout: "layouts/app",
     });
   } catch (err) {
     next(err);
@@ -45,75 +193,143 @@ export async function submitEditProfile(req, res, next) {
   const parsed = profileSchema.safeParse(req.body);
 
   if (!parsed.success) {
-    const { fieldErrors } = flattenZodError(parsed.error);
-    return res.status(400).render("profile/edit", {
-      title: "Edit profile — HOSA",
-      values: { ...req.body, __from_form: true },
-      fieldErrors,
-      layout: "layouts/app", // ← Added layout
-    });
+    try {
+      const profile = await getProfileByUserId(req.user.id);
+      const { fieldErrors } = flattenZodError(parsed.error);
+
+      return res.status(400).render("profile/edit", {
+        title: "Edit profile — HOSA",
+        profileEditPage: true,
+        values: {
+          ...normalizeProfileEditValues(profile || {}),
+          ...req.body,
+          __from_form: true,
+        },
+        fieldErrors,
+        ...profileEditOptions(),
+        layout: "layouts/app",
+      });
+    } catch (err) {
+      return next(err);
+    }
   }
 
   try {
-    await saveProfile(req.user.id, parsed.data);
-    req.flash("success", "Profile updated.");
-    res.redirect("/dashboard");
+    await saveMemberProfile(req.user.id, parsed.data);
+    req.flash("success", "Your profile has been updated successfully.");
+    return res.redirect("/dashboard");
   } catch (err) {
     logger.error({ err }, "Profile update failed");
+    return next(err);
+  }
+}
+// ---------------------------------------------------------------------------
+// Account credentials
+// ---------------------------------------------------------------------------
+
+export async function showChangePassword(req, res, next) {
+  try {
+    const profile = await getProfileByUserId(req.user.id);
+
+    res.render("profile/password", {
+      title: "Account Credentials — HOSA",
+      values: {
+        email: profile?.account_email || req.user.email || "",
+        username: profile?.account_username || req.user.username || "",
+      },
+      fieldErrors: {},
+      layout: "layouts/app",
+    });
+  } catch (err) {
     next(err);
   }
 }
 
-// ---------------------------------------------------------------------------
-// Password change
-// ---------------------------------------------------------------------------
-
-export async function showChangePassword(req, res) {
-  res.render("profile/password", {
-    title: "Change password — HOSA",
-    fieldErrors: {},
-    layout: "layouts/app", // ← Added layout
-  });
-}
-
 export async function submitChangePassword(req, res, next) {
-  const parsed = passwordChangeSchema.safeParse(req.body);
+  const parsed = accountCredentialsSchema.safeParse(req.body);
+
+  let values = {
+    email: String(req.body.email ?? "").trim(),
+    username: String(req.body.username ?? "").trim(),
+  };
 
   if (!parsed.success) {
     const { fieldErrors } = flattenZodError(parsed.error);
+
     return res.status(400).render("profile/password", {
-      title: "Change password — HOSA",
+      title: "Account Credentials — HOSA",
+      values,
       fieldErrors,
-      layout: "layouts/app", // ← Added layout
+      layout: "layouts/app",
     });
   }
 
   try {
-    await changePassword(req.user.id, parsed.data);
+    const result = await updateAccountCredentials(req.user.id, parsed.data);
 
-    // Log out other devices, keep the current session.
-    const removed = await invalidateOtherSessions(req.user.id, req.sessionID);
+    // Keep the current session active and invalidate sessions on other devices.
+    // Credential changes are already committed, so session cleanup failure
+    // must not make a successful credential update appear to have failed.
+    let removed = 0;
+
+    try {
+      removed = await invalidateOtherSessions(req.user.id, req.sessionID);
+    } catch (sessionError) {
+      logger.warn(
+        { err: sessionError, userId: req.user.id },
+        "Credentials updated, but other sessions could not be invalidated",
+      );
+    }
+
+    const changed = [];
+    if (result.emailChanged) changed.push("email");
+    if (result.usernameChanged) changed.push("username");
+    if (result.passwordChanged) changed.push("password");
+
+    const message = `Your account ${changed.join(", ")} ${changed.length === 1 ? "was" : "were"} updated successfully.`;
 
     req.flash(
       "success",
       removed > 0
-        ? `Password changed. Signed out ${removed} other session${removed === 1 ? "" : "s"}.`
-        : "Password changed.",
+        ? `${message} Signed out ${removed} other session${removed === 1 ? "" : "s"}.`
+        : message,
     );
-    res.redirect("/dashboard");
+
+    return res.redirect("/dashboard/password");
   } catch (err) {
-    if (err.code === "WRONG_PASSWORD") {
-      return res.status(401).render("profile/password", {
-        title: "Change password — HOSA",
-        fieldErrors: { current_password: "Current password is incorrect." },
-        layout: "layouts/app", // ← Added layout
-      });
+    const fieldErrors = {};
+
+    if (err.code === "INVALID_CURRENT_PASSWORD") {
+      fieldErrors.current_password = "Your current password is incorrect.";
+    } else if (err.code === "EMAIL_TAKEN") {
+      fieldErrors.email = err.message;
+    } else if (err.code === "USERNAME_TAKEN") {
+      fieldErrors.username = err.message;
+    } else if (err.code === "NO_CREDENTIAL_CHANGES") {
+      fieldErrors.general = err.message;
+    } else if (err.code === "ACCOUNT_NOT_FOUND") {
+      if (req.session) {
+        req.session.userId = null;
+      }
+
+      req.flash(
+        "error",
+        "Your account could not be found. Please sign in again.",
+      );
+      return res.redirect("/login");
+    } else {
+      logger.error({ err }, "Account credentials update failed");
+      return next(err);
     }
-    logger.error({ err }, "Password change failed");
-    next(err);
+
+    return res.status(err.status || 400).render("profile/password", {
+      title: "Account Credentials — HOSA",
+      values,
+      fieldErrors,
+      layout: "layouts/app",
+    });
   }
 }
-
 // ---------------------------------------------------------------------------
 // Profile completion helper (used by dashboard)
 // ---------------------------------------------------------------------------
@@ -186,7 +402,7 @@ export async function serveAvatar(req, res, next) {
       return res.status(502).type("text/plain").send("Storage error");
     }
 
-    res.set("Cache-Control", "public, max-age=3600");
+    res.set("Cache-Control", "private, no-store");
     return res.redirect(302, url);
   } catch (err) {
     next(err);

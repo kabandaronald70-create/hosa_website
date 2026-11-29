@@ -1,24 +1,25 @@
 export function serializeMember(row) {
   const first = row.first_name || "";
+  const other = row.other_name || "";
   const last = row.last_name || "";
-  const name = (row.display_name || `${first} ${last}`).trim();
+
+  const name = (
+    row.display_name || [first, other, last].filter(Boolean).join(" ")
+  ).trim();
 
   return {
     id: row.seed_ref || row.user_id,
     userId: row.user_id,
     name,
-    classYear: row.graduation_year,
-    country: row.country_code,
-    district: row.district,
-    profession: row.profession,
-    organization: row.organization,
-    bio: row.biography,
+    classYear: row.directory_year ?? row.graduation_year ?? null,
+    schoolStatus: row.school_status || null,
+    country: row.country_code || null,
+    district: row.district || null,
+    profession: row.profession || null,
+    organization: row.organization || null,
+    bio: row.biography || null,
     mentor: row.mentor_opt_in === true,
-    mentorField: row.mentor_field || "",
-    contactPreference: row.preferred_contact
-      ? row.preferred_contact.charAt(0).toUpperCase() +
-        row.preferred_contact.slice(1)
-      : "",
+    mentorField: row.mentor_opt_in === true ? row.mentor_field || "" : "",
     avatar: row.avatar_path ? `/dashboard/avatar/${row.user_id}` : "",
     verified: row.verified_at != null,
   };
