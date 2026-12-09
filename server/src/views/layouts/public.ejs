@@ -29,6 +29,9 @@
   <link rel="stylesheet" href="/styles/components.css">
   <link rel="stylesheet" href="/styles/layouts.css">
   <link rel="stylesheet" href="/styles/business-directory.css">
+  <% if (currentPath === '/') { %>
+  <link rel="stylesheet" href="/styles/home.css">
+  <% } %>
   <% if (typeof directoryPage !== "undefined" && directoryPage) { %>
   <link rel="stylesheet" href="/styles/directory.css">
 <% } %>
@@ -44,7 +47,7 @@
   
   <%- include('../partials/topbar') %>
 
-  <main id="main-content" class="container" style="padding-top: var(--space-6); min-height: 60vh;">
+  <main id="main-content" class="container<%= currentPath === '/' ? ' public-home-main' : '' %>" style="padding-top: var(--space-6); min-height: 60vh;">
     <% if (typeof flash !== 'undefined' && flash.success) { %>
       <div class="alert alert--success" role="status" aria-live="polite"><%= flash.success %></div>
     <% } %>

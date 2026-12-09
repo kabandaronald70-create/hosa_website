@@ -780,6 +780,31 @@ export async function listPublicCompletedExpenseSummaries({
   return rows;
 }
 
+export async function getPublicExpenseDetailsById(id) {
+  if (!id) {
+    return null;
+  }
+
+  const { rows } = await query(
+    `SELECT
+        e.id,
+        e.title,
+        e.amount,
+        e.category,
+        e.description,
+        e.status,
+        e.approval_stage,
+        e.submitted_office,
+        e.created_at,
+        e.paid_at
+     FROM expenses e
+     WHERE e.id = $1`,
+    [id],
+  );
+
+  return rows[0] || null;
+}
+
 export async function createExpense({
   title,
   amount,

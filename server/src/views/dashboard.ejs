@@ -1,73 +1,109 @@
 <h1>Alumni Dashboard</h1>
 
-<!-- Profile Summary Card -->
-<div class="card" style="display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6);">
-  <% if (currentProfile && currentProfile.avatar_path) { %>
-    <img src="/dashboard/avatar/me" alt="" style="width: 72px; height: 72px; border-radius: 50%; object-fit: cover;">
-  <% } else { %>
-    <div style="width: 72px; height: 72px; border-radius: 50%; background: var(--gold); color: var(--ink); display: grid; place-items: center; font-size: var(--text-2xl); font-weight: 700;">
-      <%= (currentProfile?.first_name || currentUser.email)[0].toUpperCase() %>
+<section class="dashboard-presence" aria-labelledby="dashboard-presence-title">
+  <div class="dashboard-presence__header">
+    <div>
+      <h2 id="dashboard-presence-title">Members Online</h2>
+      <p>Start a conversation with another member who is online.</p>
     </div>
-  <% } %>
-  <div>
-    <h2 style="margin: 0 0 var(--space-1);">Welcome, <%= currentProfile?.display_name || currentProfile?.first_name || currentUser.email %></h2>
-    <p style="color: var(--muted); margin: 0;">
-      Class of <%= currentProfile?.graduation_year || '—' %> · <%= currentProfile?.profession || 'Update your profession' %>
-    </p>
+    <span class="dashboard-presence__count"><%= onlineMembers.length %> online</span>
   </div>
-</div>
+
+  <% if (onlineMembers.length > 0) { %>
+    <div class="dashboard-presence__list" aria-label="Online HOSA members">
+      <% onlineMembers.forEach((member) => { %>
+        <a
+          href="/messages/new/<%= encodeURIComponent(member.user_id) %>"
+          class="dashboard-presence__member"
+          aria-label="Start a conversation with <%= member.full_name %>"
+        >
+          <span class="dashboard-presence__avatar">
+            <% if (member.avatar_path) { %>
+              <img src="/dashboard/avatar/<%= encodeURIComponent(member.user_id) %>" alt="" loading="lazy">
+            <% } else { %>
+              <span aria-hidden="true"><%= (member.full_name || "H").charAt(0).toUpperCase() %></span>
+            <% } %>
+            <span class="dashboard-presence__online-dot" aria-hidden="true"></span>
+          </span>
+          <span class="dashboard-presence__name"><%= member.full_name %></span>
+          <span class="dashboard-presence__status">Online</span>
+        </a>
+      <% }); %>
+    </div>
+  <% } else { %>
+    <p class="dashboard-presence__empty">No other members are online right now.</p>
+  <% } %>
+</section>
+
+<!-- Dashboard Overview -->
+<section class="card" style="margin-bottom: var(--space-6);">
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-5); align-items: start;">
+    <div>
+      <div style="display: flex; align-items: center; gap: var(--space-4);">
+        <% if (currentProfile && currentProfile.avatar_path) { %>
+          <img src="/dashboard/avatar/me" alt="" style="width: 72px; height: 72px; border-radius: 50%; object-fit: cover;">
+        <% } else { %>
+          <div style="width: 72px; height: 72px; flex: 0 0 72px; border-radius: 50%; background: var(--gold); color: var(--ink); display: grid; place-items: center; font-size: var(--text-2xl); font-weight: 700;">
+            <%= (currentProfile?.first_name || currentUser.email)[0].toUpperCase() %>
+          </div>
+        <% } %>
+        <div>
+          <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-1);">Welcome back, <%= currentProfile?.display_name || currentProfile?.first_name || currentUser.email %></h2>
+          <p style="color: var(--muted); margin: 0;">
+            Class of <%= currentProfile?.graduation_year || '—' %> · <%= currentProfile?.profession || 'Update your profession' %>
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-3);">Profile Completion</h2>
+      <div style="display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3);">
+        <div style="font-size: var(--text-2xl); font-weight: 700; color: var(--green);"><%= completion.pct %>%</div>
+        <div style="flex-grow: 1; background: var(--line); height: 8px; border-radius: 4px; overflow: hidden;">
+          <div style="background: var(--success); height: 100%; width: <%= completion.pct %>%;"></div>
+        </div>
+      </div>
+      <% if (completion.missing.length > 0) { %>
+        <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-3);">Missing: <%= completion.missing.join(', ') %></p>
+        <a href="/dashboard/profile" class="btn btn--ghost btn--sm">Complete Profile</a>
+      <% } else { %>
+        <p style="font-size: var(--text-sm); color: var(--success); margin: 0;">Your profile looks complete! 🎉</p>
+      <% } %>
+    </div>
+
+    <div>
+      <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-3);">Account</h2>
+      <p style="font-size: var(--text-sm); margin: 0 0 var(--space-1);"><strong>Email:</strong> <%= currentUser.email %></p>
+      <p style="font-size: var(--text-sm); margin: 0 0 var(--space-1);"><strong>Roles:</strong> <%= currentUserRoles.join(', ') %></p>
+      <p style="font-size: var(--text-sm); margin: 0 0 var(--space-3);"><strong>Status:</strong>
+        <% if (currentUser.status === 'active') { %><span class="badge badge--success">Active</span><% } else { %><span class="badge badge--warning"><%= currentUser.status %></span><% } %>
+      </p>
+      <a href="/dashboard/password" class="btn btn--ghost btn--sm">Change Password</a>
+    </div>
+  </div>
+</section>
 
 <!-- HOSA Financial Status Card -->
 <% if (typeof finance !== 'undefined' && finance) { %>
-  <section class="card" style="margin-bottom: var(--space-6); border-left: 4px solid var(--green); background: var(--ivory);">
-    <h2 style="font-size: var(--text-lg); margin-top: 0; color: var(--green);">HOSA Financial Status</h2>
-    <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-4);">
-      In the spirit of transparency, here is a summary of the Association's current financial position.
-    </p>
-    
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-4);">
-      <div style="background: var(--white); padding: var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line);">
-        <p style="font-size: var(--text-xs); color: var(--muted); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">Verified Income</p>
-        <p style="font-size: var(--text-lg); font-weight: bold; color: var(--success); margin: var(--space-1) 0 0;">
-          UGX <%= finance.totalIncome.toLocaleString() %>
-        </p>
-      </div>
-      
-      <div style="background: var(--white); padding: var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line);">
-        <p style="font-size: var(--text-xs); color: var(--muted); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">Total Expenses</p>
-        <p style="font-size: var(--text-lg); font-weight: bold; color: var(--danger); margin: var(--space-1) 0 0;">
-          UGX <%= finance.totalExpenses.toLocaleString() %>
-        </p>
-      </div>
-      
-      <div style="background: var(--white); padding: var(--space-3); border-radius: var(--radius-sm); border: 2px solid var(--green);">
-        <p style="font-size: var(--text-xs); color: var(--muted); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">Net Balance</p>
-        <p style="font-size: var(--text-lg); font-weight: bold; color: var(--green); margin: var(--space-1) 0 0;">
-          UGX <%= finance.netBalance.toLocaleString() %>
-        </p>
-      </div>
+  <section class="card" style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-6); border-left: 4px solid var(--green); background: var(--ivory);">
+    <div>
+      <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-1); color: var(--green);">HOSA Financial Status</h2>
+      <p style="font-size: var(--text-sm); color: var(--muted); margin: 0;">View the Association's income, expenses, commitments and current balance.</p>
     </div>
-    
-    <div style="margin-top: var(--space-4); text-align: right;">
-      <a href="/dashboard/contributions" class="btn btn--ghost btn--sm">Make a Contribution →</a>
-    </div>
+    <a href="/dashboard/financial-status" class="btn btn--primary">View Financial Details</a>
   </section>
 <% } %>
 
 <!-- Active Expense Requests -->
 <section class="card" style="margin-bottom: var(--space-6);">
   <h2 style="margin-top: 0;">Active Expense Requests</h2>
-  <p style="color: var(--muted); font-size: var(--text-sm);">
-    Follow the Association's expense requests and their approval progress.
-  </p>
-
   <% if (publicExpenses && publicExpenses.length > 0) { %>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4);">
+    <ul style="list-style: none; padding: 0; margin: 0;">
       <% publicExpenses.forEach((expense) => { %>
-        <article class="card" style="border: 1px solid var(--line);">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2);">
-            <h3 style="margin: 0;"><%= expense.title %></h3>
-
+        <li style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
+          <strong><%= expense.title %></strong>
+          <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
             <% if (expense.status === "pending") { %>
               <span class="badge badge--warning">Under Review</span>
             <% } else if (expense.status === "approved" && expense.approval_stage === "payment") { %>
@@ -77,28 +113,11 @@
             <% } else { %>
               <span class="badge"><%= expense.status %></span>
             <% } %>
+            <a href="/dashboard/expenses/<%= encodeURIComponent(expense.id) %>" class="btn btn--ghost btn--sm">Details</a>
           </div>
-
-          <p style="font-size: var(--text-lg); font-weight: 700; margin: var(--space-3) 0;">
-            UGX <%= Number(expense.amount || 0).toLocaleString("en-UG") %>
-          </p>
-
-          <p><strong>Category:</strong> <%= expense.category %></p>
-          <p><strong>Submitting office:</strong> <%= expense.submitted_office %></p>
-
-          <% if (expense.description) { %>
-            <p style="font-size: var(--text-sm); color: var(--muted);">
-              <%= expense.description %>
-            </p>
-          <% } %>
-
-          <p style="font-size: var(--text-xs); color: var(--muted); margin-bottom: 0;">
-            Submitted:
-            <%= expense.created_at ? new Date(expense.created_at).toLocaleDateString("en-UG") : "—" %>
-          </p>
-        </article>
+        </li>
       <% }); %>
-    </div>
+    </ul>
   <% } else { %>
     <p style="color: var(--muted);">There are currently no active expense requests.</p>
   <% } %>
@@ -107,106 +126,30 @@
 <!-- Completed Expenses -->
 <section class="card" style="margin-bottom: var(--space-6);">
   <h2 style="margin-top: 0;">Completed Expenses</h2>
-  <p style="color: var(--muted); font-size: var(--text-sm);">
-    These expenses have completed the approval process and have been paid and closed.
-  </p>
-
   <% if (completedExpenses && completedExpenses.length > 0) { %>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4);">
+    <ul style="list-style: none; padding: 0; margin: 0;">
       <% completedExpenses.forEach((expense) => { %>
-        <article class="card" style="border: 1px solid var(--line);">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2);">
-            <h3 style="margin: 0;"><%= expense.title %></h3>
+        <li style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
+          <strong><%= expense.title %></strong>
+          <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
             <span class="badge badge--success">Paid — Closed</span>
+            <a href="/dashboard/expenses/<%= encodeURIComponent(expense.id) %>" class="btn btn--ghost btn--sm">Details</a>
           </div>
-
-          <p style="font-size: var(--text-lg); font-weight: 700; margin: var(--space-3) 0;">
-            UGX <%= Number(expense.amount || 0).toLocaleString("en-UG") %>
-          </p>
-
-          <p><strong>Category:</strong> <%= expense.category %></p>
-          <p><strong>Submitting office:</strong> <%= expense.submitted_office %></p>
-
-          <% if (expense.description) { %>
-            <p style="font-size: var(--text-sm); color: var(--muted);">
-              <%= expense.description %>
-            </p>
-          <% } %>
-
-          <p style="font-size: var(--text-xs); color: var(--muted);">
-            Submitted:
-            <%= expense.created_at ? new Date(expense.created_at).toLocaleDateString("en-UG") : "—" %>
-          </p>
-
-          <p style="font-size: var(--text-xs); color: var(--success); margin-bottom: 0;">
-            Paid:
-            <%= expense.paid_at ? new Date(expense.paid_at).toLocaleDateString("en-UG") : "Date unavailable" %>
-          </p>
-        </article>
+        </li>
       <% }); %>
-    </div>
+    </ul>
   <% } else { %>
     <p style="color: var(--muted);">No completed expenses to display yet.</p>
   <% } %>
 </section>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-5); margin-bottom: var(--space-6);">
-  <!-- Profile Completion -->
-  <section class="card">
-    <h2 style="font-size: var(--text-lg); margin-top: 0;">Profile Completion</h2>
-    <div style="display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3);">
-      <div style="font-size: var(--text-2xl); font-weight: 700; color: var(--green);"><%= completion.pct %>%</div>
-      <div style="flex-grow: 1; background: var(--line); height: 8px; border-radius: 4px; overflow: hidden;">
-        <div style="background: var(--success); height: 100%; width: <%= completion.pct %>%;"></div>
-      </div>
-    </div>
-    <% if (completion.missing.length > 0) { %>
-      <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-3);">Missing: <%= completion.missing.join(', ') %></p>
-      <a href="/dashboard/profile" class="btn btn--ghost">Complete Profile</a>
-    <% } else { %>
-      <p style="font-size: var(--text-sm); color: var(--success);">Your profile looks complete! 🎉</p>
-    <% } %>
-  </section>
-
-  <!-- Account Status -->
-  <section class="card">
-    <h2 style="font-size: var(--text-lg); margin-top: 0;">Account</h2>
-    <p style="font-size: var(--text-sm); margin-bottom: var(--space-1);"><strong>Email:</strong> <%= currentUser.email %></p>
-    <p style="font-size: var(--text-sm); margin-bottom: var(--space-1);"><strong>Roles:</strong> <%= currentUserRoles.join(', ') %></p>
-    <p style="font-size: var(--text-sm); margin-bottom: var(--space-3);"><strong>Status:</strong> 
-      <% if (currentUser.status === 'active') { %><span class="badge badge--success">Active</span><% } else { %><span class="badge badge--warning"><%= currentUser.status %></span><% } %>
-    </p>
-    <a href="/dashboard/password" class="btn btn--ghost">Change Password</a>
-  </section>
-</div>
-
-<!-- Contribute Section -->
-<section style="margin-bottom: var(--space-6);">
-  <h2>Contribute to HOSA</h2>
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); margin-top: var(--space-4);">
-    <a href="/dashboard/stories/new" class="card" style="text-decoration: none; color: inherit; text-align: center; padding: var(--space-4);">
-      <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">📝</div>
-      <strong>Submit a Story</strong>
-    </a>
-    <a href="/dashboard/opportunities/new" class="card" style="text-decoration: none; color: inherit; text-align: center; padding: var(--space-4);">
-      <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">💼</div>
-      <strong>Post a Job / Internship</strong>
-    </a>
-    <a href="/dashboard/submissions" class="card" style="text-decoration: none; color: inherit; text-align: center; padding: var(--space-4);">
-      <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">📂</div>
-      <strong>My Submissions</strong>
-    </a>
-    <a href="/dashboard/my-events" class="card" style="text-decoration: none; color: inherit; text-align: center; padding: var(--space-4);">
-      <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">✓</div>
-      <strong>Manage Event Attendance</strong>
-    </a>
-  </div>
-</section>
-
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-5);">
   <!-- Upcoming RSVPs -->
   <section class="card">
-    <h2 style="font-size: var(--text-lg); margin-top: 0;">My Upcoming RSVPs</h2>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3);">
+      <h2 style="font-size: var(--text-lg); margin: 0;">My Upcoming RSVPs</h2>
+      <a href="/dashboard/my-events" class="btn btn--ghost btn--sm">Manage Event Attendance</a>
+    </div>
     <% if (!rsvps || rsvps.length === 0) { %>
       <p style="color: var(--muted); font-size: var(--text-sm);">You have no upcoming events. <a href="/events">Browse events</a>.</p>
     <% } else { %>

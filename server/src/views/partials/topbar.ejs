@@ -17,14 +17,14 @@
 
     <!-- Desktop Navigation -->
     <nav class="topbar__nav" id="topbar-nav" aria-label="Primary">
-      <a href="/" class="<%= currentPath === '/' ? 'active' : '' %>">Home</a>
-      <a href="/directory" class="<%= currentPath.startsWith('/directory') ? 'active' : '' %>">Directory</a>
-      <a href="/events" class="<%= currentPath.startsWith('/events') ? 'active' : '' %>">Events</a>
-      <a href="/projects" class="<%= currentPath.startsWith('/projects') ? 'active' : '' %>">Projects</a>
-      <a href="/stories" class="<%= currentPath.startsWith('/stories') ? 'active' : '' %>">Stories</a>
-      <a href="/jobs" class="<%= currentPath.startsWith('/jobs') ? 'active' : '' %>">Jobs</a>
-      <a href="/businesses" class="<%= currentPath.startsWith('/businesses') ? 'active' : '' %>">Businesses</a>
-      <a href="/about" class="<%= currentPath.startsWith('/about') ? 'active' : '' %>">About Us</a>
+      <a href="/" class="<%= currentPath === '/' ? 'active' : '' %>" <%- currentPath === '/' ? 'aria-current="page"' : '' %>>Home</a>
+      <a href="/directory" class="<%= currentPath.startsWith('/directory') ? 'active' : '' %>" <%- currentPath.startsWith('/directory') ? 'aria-current="page"' : '' %>>Directory</a>
+      <a href="/events" class="<%= currentPath.startsWith('/events') ? 'active' : '' %>" <%- currentPath.startsWith('/events') ? 'aria-current="page"' : '' %>>Events</a>
+      <a href="/projects" class="<%= currentPath.startsWith('/projects') ? 'active' : '' %>" <%- currentPath.startsWith('/projects') ? 'aria-current="page"' : '' %>>Projects</a>
+      <a href="/stories" class="<%= currentPath.startsWith('/stories') ? 'active' : '' %>" <%- currentPath.startsWith('/stories') ? 'aria-current="page"' : '' %>>Stories</a>
+      <a href="/jobs" class="<%= currentPath.startsWith('/jobs') ? 'active' : '' %>" <%- currentPath.startsWith('/jobs') ? 'aria-current="page"' : '' %>>Jobs</a>
+      <a href="/businesses" class="<%= currentPath.startsWith('/businesses') ? 'active' : '' %>" <%- currentPath.startsWith('/businesses') ? 'aria-current="page"' : '' %>>Businesses</a>
+      <a href="/about" class="<%= currentPath.startsWith('/about') ? 'active' : '' %>" <%- currentPath.startsWith('/about') ? 'aria-current="page"' : '' %>>About Us</a>
     </nav>
 
     <!-- Right Side Actions -->

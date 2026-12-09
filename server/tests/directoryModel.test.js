@@ -9,6 +9,7 @@ vi.mock("../src/config/db.js", () => db);
 import {
   applyMemberPrivacy,
   listPublicMembers,
+  listOnlineMembers,
   getPublicMemberBySeedRefOrId,
   getDistinctDistricts,
   getDistinctProfessions,
@@ -194,6 +195,31 @@ describe("Public directory queries", () => {
       expect(sql).toContain("u.status = 'active'");
       expect(sql).toContain("LEFT JOIN school_records sr");
     }
+  });
+
+  it("lists recently active public members but excludes the current user", async () => {
+    const members = [
+      {
+        user_id: "member-2",
+        full_name: "Sarah Kato",
+        avatar_path: null,
+      },
+    ];
+    db.query.mockResolvedValueOnce({ rows: members });
+
+    await expect(listOnlineMembers("member-1", { limit: 12 })).resolves.toEqual(
+      members,
+    );
+
+    const [sql, params] = db.query.mock.calls[0];
+    expect(sql).toContain("FROM public.session s");
+    expect(sql).toContain("s.sess ->> 'userId'");
+    expect(sql).toContain("s.last_seen_at >= now() - INTERVAL '5 minutes'");
+    expect(sql).toContain("s.user_id <> $2::text");
+    expect(sql).toContain("u.membership_approved_at IS NOT NULL");
+    expect(sql).toContain("mp.public_visibility = TRUE");
+    expect(params[0]).toBeGreaterThan(0);
+    expect(params.slice(1)).toEqual(["member-1", 12]);
   });
 
   it("searches first, other, last and display names", async () => {

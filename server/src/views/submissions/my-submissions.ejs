@@ -3,36 +3,14 @@
   <a href="/dashboard" class="btn btn--ghost">← Back to dashboard</a>
 </div>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); margin-bottom: var(--space-6);">
-  <a href="/dashboard/stories/new" class="card" style="text-decoration: none; color: inherit; display: flex; align-items: center; justify-content: space-between;">
-    <div>
-      <h3 style="margin: 0 0 var(--space-1); font-size: var(--text-lg);">Submit an Alumni Story</h3>
-      <p style="margin: 0; font-size: var(--text-sm); color: var(--muted);">Share your journey with the community.</p>
-    </div>
-    <span style="font-size: var(--text-xl); color: var(--gold);">→</span>
-  </a>
-  
-  <a href="/dashboard/opportunities/new" class="card" style="text-decoration: none; color: inherit; display: flex; align-items: center; justify-content: space-between;">
-    <div>
-      <h3 style="margin: 0 0 var(--space-1); font-size: var(--text-lg);">Post an Opportunity</h3>
-      <p style="margin: 0; font-size: var(--text-sm); color: var(--muted);">Share a job, internship, or scholarship.</p>
-    </div>
-    <span style="font-size: var(--text-xl); color: var(--gold);">→</span>
-  </a>
-</div>
-
-  <a href="/dashboard/event-submissions/new" class="card" style="text-decoration: none; color: inherit; display: flex; align-items: center; justify-content: space-between;">
-    <div>
-      <h3 style="margin: 0 0 var(--space-1); font-size: var(--text-lg);">Submit an Event</h3>
-      <p style="margin: 0; font-size: var(--text-sm); color: var(--muted);">Propose an event for the HOSA community.</p>
-    </div>
-    <span style="font-size: var(--text-xl); color: var(--gold);">→</span>
-  </a>
 <!-- Stories Section -->
 <section style="margin-bottom: var(--space-7);">
-  <h2 style="font-size: var(--text-xl); border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
-    My Stories <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= stories.length %>)</span>
-  </h2>
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
+    <h2 style="font-size: var(--text-xl); margin: 0;">
+      My Stories <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= stories.length %>)</span>
+    </h2>
+    <a href="/dashboard/stories/new" class="btn btn--primary btn--sm">Submit Story</a>
+  </div>
 
   <% if (stories.length === 0) { %>
     <div class="empty-state" style="padding: var(--space-5);">
@@ -71,9 +49,12 @@
 
 <!-- Opportunities Section -->
 <section>
-  <h2 style="font-size: var(--text-xl); border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
-    My Opportunities <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= opportunities.length %>)</span>
-  </h2>
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
+    <h2 style="font-size: var(--text-xl); margin: 0;">
+      My Opportunities <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= opportunities.length %>)</span>
+    </h2>
+    <a href="/dashboard/opportunities/new" class="btn btn--primary btn--sm">Post Opportunity</a>
+  </div>
 
   <% if (opportunities.length === 0) { %>
     <div class="empty-state" style="padding: var(--space-5);">
@@ -108,14 +89,16 @@
 </section>
 <!-- Event Submissions Section -->
 <section style="margin-top: var(--space-7);">
-  <h2 style="font-size: var(--text-xl); border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
-    My Event Submissions <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= eventSubmissions.length %>)</span>
-  </h2>
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: var(--space-2); margin-bottom: var(--space-4);">
+    <h2 style="font-size: var(--text-xl); margin: 0;">
+      My Event Submissions <span style="color: var(--muted); font-size: var(--text-base); font-weight: normal;">(<%= eventSubmissions.length %>)</span>
+    </h2>
+    <a href="/dashboard/event-submissions/new" class="btn btn--primary btn--sm">Submit Event</a>
+  </div>
 
   <% if (eventSubmissions.length === 0) { %>
     <div class="empty-state" style="padding: var(--space-5);">
       <p style="margin: 0; color: var(--muted);">You haven't created any event submissions yet.</p>
-      <a href="/dashboard/event-submissions/new" class="btn btn--primary" style="margin-top: var(--space-3);">Propose an event</a>
     </div>
   <% } else { %>
     <div style="display: flex; flex-direction: column; gap: var(--space-3);">

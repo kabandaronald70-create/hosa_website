@@ -1,7 +1,9 @@
 import { Router } from "express";
 import {
   showDashboard,
+  showFinancialStatus,
   showPendingApproval,
+  showPublicExpenseDetail,
 } from "../controllers/memberController.js";
 import {
   showReportForm,
@@ -37,6 +39,8 @@ const router = Router();
 
 // Dashboard access is gated by login + membership approval.
 router.get("/dashboard", requireAuth, showDashboard);
+router.get("/dashboard/financial-status", requireAuth, showFinancialStatus);
+router.get("/dashboard/expenses/:id", requireAuth, showPublicExpenseDetail);
 
 router.get("/dashboard/my-events", requireAuth, showMyAttendanceEvents);
 router.get(

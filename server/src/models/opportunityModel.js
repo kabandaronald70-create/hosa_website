@@ -14,8 +14,30 @@ export async function expireOldOpportunities() {
   );
 }
 
+export async function listActiveOpportunityCategories() {
+  const { rows } = await query(
+    `SELECT id, name
+       FROM opportunity_categories
+      WHERE active = TRUE
+      ORDER BY name ASC`,
+  );
+  return rows;
+}
+
+export async function getActiveOpportunityCategoryByName(name) {
+  const { rows } = await query(
+    `SELECT id, name
+       FROM opportunity_categories
+      WHERE active = TRUE
+        AND LOWER(name) = LOWER($1)
+      LIMIT 1`,
+    [name],
+  );
+  return rows[0] || null;
+}
 export async function listApprovedOpportunities({
   category,
+  search,
   page = 1,
   limit = 24,
 } = {}) {
@@ -30,6 +52,18 @@ export async function listApprovedOpportunities({
   if (category) {
     where.push(`oc.name = $${i}`);
     values.push(category);
+    i += 1;
+  }
+
+  if (search) {
+    where.push(
+      `(o.title ILIKE $${i}
+        OR COALESCE(o.employer, '') ILIKE $${i}
+        OR COALESCE(o.organization, '') ILIKE $${i}
+        OR COALESCE(o.location, '') ILIKE $${i}
+        OR o.description ILIKE $${i})`,
+    );
+    values.push(`%${search}%`);
     i += 1;
   }
 
@@ -63,6 +97,7 @@ export async function createPendingOpportunity({
   slug,
   title,
   typeLabel,
+  categoryId,
   employer,
   location,
   description,
@@ -73,10 +108,10 @@ export async function createPendingOpportunity({
   const { rows } = await query(
     `INSERT INTO opportunities
        (external_ref, slug, title, description,
-        employer, organization, location, type_label,
+        employer, organization, location, type_label, category_id,
         application_url, deadline,
         submitted_by, posted_by_ref, status)
-     VALUES (NULL, $1, $2, $3, $4, $4, $5, $6, $7, $8, $9, NULL, 'pending')
+     VALUES (NULL, $1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, NULL, 'pending')
      RETURNING id, slug, title, status, created_at`,
     [
       slug,
@@ -85,6 +120,7 @@ export async function createPendingOpportunity({
       employer,
       location,
       typeLabel,
+      categoryId,
       applicationUrl,
       deadline,
       authorUserId,

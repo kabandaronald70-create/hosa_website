@@ -99,7 +99,7 @@ export async function actionAccept(req, res, next) {
     res,
     next,
     "accepted",
-    "request.mentor_user_id",
+    "mentor",
     "Accepted.",
   );
 }
@@ -110,7 +110,7 @@ export async function actionDecline(req, res, next) {
     res,
     next,
     "declined",
-    "request.mentor_user_id",
+    "mentor",
     "Declined.",
   );
 }
@@ -121,33 +121,52 @@ export async function actionCancel(req, res, next) {
     res,
     next,
     "cancelled",
-    "request.requester_user_id",
+    "requester",
     "Cancelled.",
   );
 }
 
-async function transition(req, res, next, nextStatus, ownerField, successMsg) {
+export async function actionComplete(req, res, next) {
+  return transition(
+    req,
+    res,
+    next,
+    "completed",
+    "participant",
+    "Mentorship marked as completed.",
+  );
+}
+
+async function transition(req, res, next, nextStatus, owner, successMsg) {
   try {
     const request = await getRequestById(req.params.id);
+
     if (!request) {
       req.flash("error", "Request not found.");
       return res.redirect("/dashboard/mentorship/requests");
     }
-    // ownerField = 'request.mentor_user_id' etc. Parse the tail.
-    const field = ownerField.split(".")[1];
-    if (request[field] !== req.user.id) {
+
+    const isOwner =
+      owner === "mentor"
+        ? request.mentor_user_id === req.user.id
+        : owner === "requester"
+          ? request.requester_user_id === req.user.id
+          : request.requester_user_id === req.user.id ||
+            request.mentor_user_id === req.user.id;
+
+    if (!isOwner) {
       req.flash("error", "You do not have permission to do that.");
       return res.redirect("/dashboard/mentorship/requests");
     }
-    // Enforce status transitions.
-    if (nextStatus === "accepted" && request.status !== "pending") {
-      req.flash("error", "Only pending requests can be accepted.");
+
+    if (
+      ["accepted", "declined"].includes(nextStatus) &&
+      request.status !== "pending"
+    ) {
+      req.flash("error", "Only pending requests can be accepted or declined.");
       return res.redirect("/dashboard/mentorship/requests");
     }
-    if (nextStatus === "declined" && request.status !== "pending") {
-      req.flash("error", "Only pending requests can be declined.");
-      return res.redirect("/dashboard/mentorship/requests");
-    }
+
     if (
       nextStatus === "cancelled" &&
       !["pending", "accepted"].includes(request.status)
@@ -156,7 +175,25 @@ async function transition(req, res, next, nextStatus, ownerField, successMsg) {
       return res.redirect("/dashboard/mentorship/requests");
     }
 
-    await setRequestStatus(request.id, nextStatus);
+    if (nextStatus === "completed" && request.status !== "accepted") {
+      req.flash("error", "Only accepted mentorship requests can be completed.");
+      return res.redirect("/dashboard/mentorship/requests");
+    }
+
+    const updatedRequest = await setRequestStatus({
+      id: request.id,
+      nextStatus,
+      actorId: req.user.id,
+    });
+
+    if (!updatedRequest) {
+      req.flash(
+        "error",
+        "This request has already changed or the action is no longer permitted. Please refresh and try again.",
+      );
+      return res.redirect("/dashboard/mentorship/requests");
+    }
+
     const mentorName =
       req.profile?.display_name ||
       `${req.profile?.first_name || ""} ${req.profile?.last_name || ""}`.trim() ||
@@ -173,6 +210,7 @@ async function transition(req, res, next, nextStatus, ownerField, successMsg) {
         mentorName,
       });
     }
+
     req.flash("success", successMsg);
     res.redirect("/dashboard/mentorship/requests");
   } catch (err) {

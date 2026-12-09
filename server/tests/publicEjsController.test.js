@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   recordProfileView: vi.fn(),
   getMemberInteractionSummary: vi.fn(),
   getMemberInteractionSummaries: vi.fn(),
+  listApprovedOpportunities: vi.fn(),
+  listActiveOpportunityCategories: vi.fn(),
 }));
 
 vi.mock("../src/models/directoryModel.js", () => ({
@@ -15,6 +17,11 @@ vi.mock("../src/models/directoryModel.js", () => ({
   getPublicMemberBySeedRefOrId: mocks.getPublicMemberBySeedRefOrId,
   applyMemberPrivacy: mocks.applyMemberPrivacy,
   getDistinctProfessions: mocks.getDistinctProfessions,
+}));
+
+vi.mock("../src/models/opportunityModel.js", () => ({
+  listApprovedOpportunities: mocks.listApprovedOpportunities,
+  listActiveOpportunityCategories: mocks.listActiveOpportunityCategories,
 }));
 
 vi.mock("../src/models/memberInteractionModel.js", () => ({
@@ -26,6 +33,7 @@ vi.mock("../src/models/memberInteractionModel.js", () => ({
 import {
   showDirectory,
   showMemberDetail,
+  showJobs,
 } from "../src/controllers/publicEjsController.js";
 import { UGANDA_DISTRICTS } from "../src/constants/registrationOptions.js";
 
@@ -542,6 +550,104 @@ describe("Public member detail controller", () => {
     mocks.getMemberInteractionSummary.mockRejectedValue(error);
 
     await showMemberDetail(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.render).not.toHaveBeenCalled();
+  });
+});
+
+describe("Public jobs controller", () => {
+  let req;
+  let res;
+  let next;
+
+  const categories = [
+    { id: 1, name: "Internships" },
+    { id: 2, name: "Jobs" },
+  ];
+
+  const opportunities = [
+    { id: "job-1", title: "Graduate Developer" },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    req = { query: {} };
+    res = { render: vi.fn() };
+    next = vi.fn();
+
+    mocks.listApprovedOpportunities.mockResolvedValue({
+      rows: opportunities,
+      total: 1,
+      page: 1,
+      limit: 24,
+    });
+    mocks.listActiveOpportunityCategories.mockResolvedValue(categories);
+  });
+
+  it("passes category and search filters to the model and renders results", async () => {
+    req.query = { category: " Jobs ", search: " developer ", page: "2" };
+
+    mocks.listApprovedOpportunities.mockResolvedValue({
+      rows: opportunities,
+      total: 25,
+      page: 2,
+      limit: 24,
+    });
+
+    await showJobs(req, res, next);
+
+    expect(mocks.listApprovedOpportunities).toHaveBeenCalledWith({
+      category: "Jobs",
+      search: "developer",
+      page: 2,
+      limit: 24,
+    });
+    expect(mocks.listActiveOpportunityCategories).toHaveBeenCalledOnce();
+    expect(res.render).toHaveBeenCalledWith(
+      "public/jobs",
+      expect.objectContaining({
+        opportunities,
+        categories,
+        filters: { category: "Jobs", search: "developer" },
+        pagination: { rows: opportunities, total: 25, page: 2, limit: 24 },
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("trims and limits search terms to 100 characters", async () => {
+    req.query.search = `  ${"a".repeat(120)}  `;
+
+    await showJobs(req, res, next);
+
+    expect(mocks.listApprovedOpportunities).toHaveBeenCalledWith(
+      expect.objectContaining({
+        search: "a".repeat(100),
+        page: 1,
+        limit: 24,
+      }),
+    );
+  });
+
+  it.each(["abc", "2abc", "2.5", "-1", "9007199254740992"])(
+    "defaults malformed page value %s to page 1",
+    async (page) => {
+      req.query.page = page;
+      await showJobs(req, res, next);
+
+      expect(mocks.listApprovedOpportunities).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, limit: 24 }),
+      );
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
+  it("passes model errors to the error handler", async () => {
+    const error = new Error("Opportunity listing failed");
+    mocks.listApprovedOpportunities.mockRejectedValue(error);
+
+    await showJobs(req, res, next);
 
     expect(next).toHaveBeenCalledWith(error);
     expect(res.render).not.toHaveBeenCalled();

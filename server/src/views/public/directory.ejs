@@ -178,75 +178,18 @@
 
               <a
                 class="directory-member-card__view"
-                href="/directory/<%= m.seed_ref || m.user_id %>"
+                href="/directory/<%= encodeURIComponent(m.seed_ref || m.user_id) %>"
                 aria-label="View <%= fullName %>'s profile"
               >
                 View Profile <span aria-hidden="true">→</span>
               </a>
 
-              <div
-                class="directory-member-card__social-actions"
-                data-directory-interactions
-                data-member-id="<%= m.user_id %>"
-                aria-label="Interact with <%= fullName %>'s profile"
-              >
-                <div class="directory-member-card__social-stats">
-                  <span>
-                    <span aria-hidden="true">♥</span>
-                    <span data-directory-like-count><%= m.interactions ? Number(m.interactions.like_count) : "—" %></span>
-                    <span class="sr-only">likes</span>
-                  </span>
-                  <span>
-                    <span aria-hidden="true">●</span>
-                    <span data-directory-follower-count><%= m.interactions ? Number(m.interactions.follower_count) : "—" %></span>
-                    <span class="sr-only">followers</span>
-                  </span>
-                </div>
-
-                <% if (m.canInteract) { %>
-                  <div class="directory-member-card__social-buttons">
-                    <button
-                      type="button"
-                      class="directory-member-card__social-button"
-                      data-directory-action="like"
-                      aria-pressed="<%= m.interactions?.viewer_liked === true %>"
-                    >
-                      <span aria-hidden="true">♥</span>
-                      <span data-directory-like-label><%= m.interactions?.viewer_liked === true ? "Unlike" : "Like" %></span>
-                    </button>
-
-                    <button
-                      type="button"
-                      class="directory-member-card__social-button"
-                      data-directory-action="follow"
-                      aria-pressed="<%= m.interactions?.viewer_following === true %>"
-                    >
-                      <span aria-hidden="true">+</span>
-                      <span data-directory-follow-label><%= m.interactions?.viewer_following === true ? "Following" : "Follow" %></span>
-                    </button>
-
-                    <a
-                      class="directory-member-card__social-button directory-member-card__message-button"
-                      href="/messages/new/<%= m.user_id %>"
-                      aria-label="Send a private message to <%= fullName %>"
-                    >
-                      <span aria-hidden="true">✉</span>
-                      <span>Message</span>
-                    </a>
-                  </div>
-                <% } %>
-
-                <span
-                  class="directory-member-card__interaction-status"
-                  data-directory-interaction-status
-                  role="status"
-                  aria-live="polite"
-                ></span>
-              </div>
-
               <div class="directory-member-card__identity">
                 <h3>
-                  <%= fullName %>
+                  <a
+                    href="/directory/<%= encodeURIComponent(m.seed_ref || m.user_id) %>"
+                    aria-label="View <%= fullName %>'s profile"
+                  ><%= fullName %></a>
                   <% if (m.verified_at) { %>
                     <span
                       class="directory-member-card__verified"
@@ -276,6 +219,56 @@
             </div>
 
             <div class="directory-member-card__footer">
+              <% if (m.canInteract) { %>
+                <div
+                  class="directory-member-card__social-actions"
+                  data-directory-interactions
+                  data-member-id="<%= m.user_id %>"
+                  role="group"
+                  aria-label="Actions for <%= fullName %>"
+                >
+                  <div class="directory-member-card__social-buttons">
+                    <button
+                      type="button"
+                      class="directory-member-card__social-button"
+                      data-directory-action="like"
+                      aria-pressed="<%= m.interactions?.viewer_liked === true %>"
+                    >
+                      <span aria-hidden="true">♥</span>
+                      <span data-directory-like-label><%= m.interactions?.viewer_liked === true ? "Unlike" : "Like" %></span>
+                      <span class="directory-member-card__action-count" data-directory-like-count><%= Number(m.interactions?.like_count ?? 0) %></span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="directory-member-card__social-button"
+                      data-directory-action="follow"
+                      aria-pressed="<%= m.interactions?.viewer_following === true %>"
+                    >
+                      <span aria-hidden="true">+</span>
+                      <span data-directory-follow-label><%= m.interactions?.viewer_following === true ? "Following" : "Follow" %></span>
+                      <span class="directory-member-card__action-count" data-directory-follower-count><%= Number(m.interactions?.follower_count ?? 0) %></span>
+                    </button>
+
+                    <a
+                      class="directory-member-card__social-button directory-member-card__message-button"
+                      href="/messages/new/<%= encodeURIComponent(m.user_id) %>"
+                      aria-label="Send a private message to <%= fullName %>"
+                    >
+                      <span aria-hidden="true">✉</span>
+                      <span>Message</span>
+                    </a>
+                  </div>
+
+                  <span
+                    class="directory-member-card__interaction-status"
+                    data-directory-interaction-status
+                    role="status"
+                    aria-live="polite"
+                  ></span>
+                </div>
+              <% } %>
+
               <% if (m.profession) { %>
                 <p class="directory-member-card__profession">
                   <%= m.profession %>

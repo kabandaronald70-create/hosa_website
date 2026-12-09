@@ -1,0 +1,113 @@
+.public-home-main {
+  max-width: none;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+
+.home-hero {
+  display: flex;
+  min-height: calc(100vh - var(--topbar-h));
+  min-height: calc(100dvh - var(--topbar-h));
+  flex-direction: column;
+  padding: clamp(2rem, 6vh, 5rem) clamp(1rem, 5vw, 4rem) 1.5rem;
+  background:
+    linear-gradient(rgba(15, 54, 43, 0.35), rgba(15, 54, 43, 0.45)),
+    url("/images/hero--11.webp") center 45% / cover no-repeat;
+  color: var(--ivory);
+  text-align: center;
+}
+
+.home-hero__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-hero h1 {
+  margin-bottom: var(--space-3);
+  color: var(--ivory);
+  font-size: clamp(2rem, 5vw, 3.75rem);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.home-hero__content > p {
+  max-width: 650px;
+  margin-bottom: var(--space-5);
+  color: var(--ivory);
+  font-size: clamp(1rem, 2vw, 1.2rem);
+  line-height: 1.65;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+.home-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.home-hero__actions .btn--ghost {
+  border-color: var(--ivory);
+  color: var(--ivory);
+}
+
+.home-hero__actions .btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ivory);
+}
+
+.home-hero__stats {
+  display: grid;
+  width: min(100%, 920px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-6) auto 0;
+}
+
+.home-hero__stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: var(--space-3);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(8, 24, 45, 0.58);
+  backdrop-filter: blur(8px);
+}
+
+.home-hero__stat-value {
+  color: var(--ivory);
+  font-size: clamp(1.35rem, 4vw, 2rem);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.home-hero__stat-label {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: clamp(0.68rem, 1.8vw, 0.88rem);
+  line-height: 1.3;
+}
+
+.home-announcement {
+  width: min(calc(100% - 2rem), var(--container-max));
+  margin: var(--space-5) auto;
+}
+
+.home-announcement p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 480px) {
+  .home-hero__stats {
+    gap: var(--space-2);
+  }
+
+  .home-hero__stat {
+    padding: var(--space-2);
+  }
+}

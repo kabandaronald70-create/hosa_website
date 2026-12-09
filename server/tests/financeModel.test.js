@@ -20,6 +20,7 @@ import {
   listExpensesSubmittedByUser,
   listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries,
+  getPublicExpenseDetailsById,
   listExpenseApprovalHistoryForUser,
   listPublicityExpenses,
   getPublicityExpenseById,
@@ -892,6 +893,29 @@ describe("Expense read queries and privacy", () => {
     expect(normalizedSql).not.toContain("requester_email");
 
     expect(params).toEqual([50]);
+  });
+
+  it("loads public expense details without returning private request metadata", async () => {
+    const expense = {
+      id: "public-expense-id",
+      title: "School outreach transport",
+      status: "pending",
+    };
+    db.query.mockResolvedValueOnce({ rows: [expense] });
+
+    await expect(getPublicExpenseDetailsById("public-expense-id")).resolves.toBe(
+      expense,
+    );
+
+    const [sql, params] = db.query.mock.calls[0];
+    const normalizedSql = sql.toLowerCase();
+
+    expect(normalizedSql).toContain("where e.id = $1");
+    expect(normalizedSql).toContain("e.description");
+    expect(normalizedSql).not.toContain("rejection_reason");
+    expect(normalizedSql).not.toContain("requested_by");
+    expect(normalizedSql).not.toContain("payment_proof");
+    expect(params).toEqual(["public-expense-id"]);
   });
 
   it("caps completed public expense summaries at 200", async () => {

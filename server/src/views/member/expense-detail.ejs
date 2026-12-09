@@ -1,0 +1,52 @@
+<h1>Expense Request Details</h1>
+
+<section class="card" style="margin-top: var(--space-5);">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap;">
+    <h2 style="margin: 0;"><%= expense.title %></h2>
+    <% if (expense.status === "paid" && expense.approval_stage === "completed") { %>
+      <span class="badge badge--success">Paid — Closed</span>
+    <% } else if (expense.status === "pending") { %>
+      <span class="badge badge--warning">Under Review</span>
+    <% } else if (expense.status === "approved" && expense.approval_stage === "payment") { %>
+      <span class="badge badge--success">Awaiting Payment</span>
+    <% } else if (expense.status === "rejected") { %>
+      <span class="badge badge--danger">Rejected</span>
+    <% } else { %>
+      <span class="badge"><%= expense.status %></span>
+    <% } %>
+  </div>
+
+  <dl style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); margin: var(--space-5) 0 0;">
+    <div>
+      <dt style="font-size: var(--text-sm); color: var(--muted);">Amount requested</dt>
+      <dd style="margin: var(--space-1) 0 0; font-size: var(--text-lg); font-weight: 700;">UGX <%= Number(expense.amount || 0).toLocaleString("en-UG") %></dd>
+    </div>
+    <div>
+      <dt style="font-size: var(--text-sm); color: var(--muted);">Category</dt>
+      <dd style="margin: var(--space-1) 0 0;"><%= expense.category %></dd>
+    </div>
+    <div>
+      <dt style="font-size: var(--text-sm); color: var(--muted);">Submitting office</dt>
+      <dd style="margin: var(--space-1) 0 0;"><%= expense.submitted_office %></dd>
+    </div>
+    <div>
+      <dt style="font-size: var(--text-sm); color: var(--muted);">Submitted</dt>
+      <dd style="margin: var(--space-1) 0 0;"><%= expense.created_at ? new Date(expense.created_at).toLocaleDateString("en-UG") : "—" %></dd>
+    </div>
+    <% if (expense.status === "paid" && expense.approval_stage === "completed") { %>
+      <div>
+        <dt style="font-size: var(--text-sm); color: var(--muted);">Paid</dt>
+        <dd style="margin: var(--space-1) 0 0;"><%= expense.paid_at ? new Date(expense.paid_at).toLocaleDateString("en-UG") : "Date unavailable" %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <% if (expense.description) { %>
+    <div style="margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line);">
+      <h3 style="margin-top: 0;">Request Details</h3>
+      <p style="white-space: pre-wrap;"><%= expense.description %></p>
+    </div>
+  <% } %>
+</section>
+
+<a href="/dashboard" class="btn btn--ghost" style="margin-top: var(--space-4);">Back to Dashboard</a>

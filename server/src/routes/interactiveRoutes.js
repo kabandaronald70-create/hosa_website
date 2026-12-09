@@ -9,6 +9,7 @@ import {
   actionAccept,
   actionDecline,
   actionCancel,
+  actionComplete,
 } from "../controllers/mentorshipController.js";
 import {
   addSaved,
@@ -47,6 +48,11 @@ router.post(
   "/dashboard/mentorship/requests/:id/cancel",
   requireAuth,
   actionCancel,
+);
+router.post(
+  "/dashboard/mentorship/requests/:id/complete",
+  requireAuth,
+  actionComplete,
 );
 
 router.get("/dashboard/saved", requireAuth, showMySaved);

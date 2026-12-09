@@ -8,7 +8,7 @@ import {
 export async function showNotifications(req, res, next) {
   try {
     const [items, unread] = await Promise.all([
-      listMyNotifications(req.user.id, { limit: 100 }),
+      listMyNotifications(req.user.id, { unreadOnly: true, limit: 100 }),
       countUnread(req.user.id),
     ]);
     res.render("notifications/list", {

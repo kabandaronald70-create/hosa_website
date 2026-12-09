@@ -5,8 +5,10 @@ import {
 } from "../models/profileModel.js";
 import { listMyUpcomingRsvps } from "../models/rsvpModel.js";
 import { listMyRequests } from "../models/mentorshipModel.js";
+import { listOnlineMembers } from "../models/directoryModel.js";
 import {
   getFinancialSummary,
+  getPublicExpenseDetailsById,
   listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries,
 } from "../models/financeModel.js";
@@ -22,6 +24,7 @@ export async function showDashboard(req, res, next) {
       publicExpenses,
       completedExpenses,
       saved,
+      onlineMembers,
     ] = await Promise.all([
       getProfileByUserId(req.user.id),
       listMyUpcomingRsvps(req.user.id, 5),
@@ -30,6 +33,7 @@ export async function showDashboard(req, res, next) {
       listPublicExpenseSummaries({ limit: 100 }),
       listPublicCompletedExpenseSummaries({ limit: 100 }),
       listMySavedEnriched(req.user.id),
+      listOnlineMembers(req.user.id),
     ]);
 
     const completion = profileCompletion(profile);
@@ -48,10 +52,46 @@ export async function showDashboard(req, res, next) {
       publicExpenses,
       completedExpenses,
       savedEvents: saved.events,
+      onlineMembers,
       layout: "layouts/app",
     });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function showFinancialStatus(req, res, next) {
+  try {
+    const finance = await getFinancialSummary();
+
+    return res.render("member/financial-status", {
+      title: "HOSA Financial Status — HOSA",
+      finance,
+      layout: "layouts/app",
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function showPublicExpenseDetail(req, res, next) {
+  try {
+    const expense = await getPublicExpenseDetailsById(req.params.id);
+
+    if (!expense) {
+      return res.status(404).render("public/404", {
+        title: "Expense Request Not Found",
+        layout: "layouts/app",
+      });
+    }
+
+    return res.render("member/expense-detail", {
+      title: `${expense.title} — Expense Request`,
+      expense,
+      layout: "layouts/app",
+    });
+  } catch (err) {
+    return next(err);
   }
 }
 

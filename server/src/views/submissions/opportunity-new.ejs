@@ -33,11 +33,11 @@
         <label for="type_label">Type</label>
         <select id="type_label" name="type_label">
           <option value="">Select type...</option>
-          <option value="Job" <%= values.type_label === 'Job' ? 'selected' : '' %>>Job</option>
-          <option value="Internship" <%= values.type_label === 'Internship' ? 'selected' : '' %>>Internship</option>
-          <option value="Scholarship" <%= values.type_label === 'Scholarship' ? 'selected' : '' %>>Scholarship</option>
-          <option value="Volunteering" <%= values.type_label === 'Volunteering' ? 'selected' : '' %>>Volunteering</option>
-          <option value="Training" <%= values.type_label === 'Training' ? 'selected' : '' %>>Training</option>
+          <% categories.forEach((category) => {
+            const label = category.name === 'Jobs' ? 'Job' : category.name;
+          %>
+            <option value="<%= label %>" <%= values.type_label === label ? 'selected' : '' %>><%= label %></option>
+          <% }) %>
         </select>
       </div>
 

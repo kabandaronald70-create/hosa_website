@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   profileCompletion: vi.fn(),
   listMyUpcomingRsvps: vi.fn(),
   listMyRequests: vi.fn(),
+  listOnlineMembers: vi.fn(),
   getFinancialSummary: vi.fn(),
+  getPublicExpenseDetailsById: vi.fn(),
   listPublicExpenseSummaries: vi.fn(),
   listPublicCompletedExpenseSummaries: vi.fn(),
   listMySavedEnriched: vi.fn(),
@@ -29,8 +31,13 @@ vi.mock("../src/models/mentorshipModel.js", () => ({
   listMyRequests: mocks.listMyRequests,
 }));
 
+vi.mock("../src/models/directoryModel.js", () => ({
+  listOnlineMembers: mocks.listOnlineMembers,
+}));
+
 vi.mock("../src/models/financeModel.js", () => ({
   getFinancialSummary: mocks.getFinancialSummary,
+  getPublicExpenseDetailsById: mocks.getPublicExpenseDetailsById,
   listPublicExpenseSummaries: mocks.listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries:
     mocks.listPublicCompletedExpenseSummaries,
@@ -40,7 +47,11 @@ vi.mock("../src/models/savedItemModel.js", () => ({
   listMySavedEnriched: mocks.listMySavedEnriched,
 }));
 
-import { showDashboard } from "../src/controllers/memberController.js";
+import {
+  showDashboard,
+  showFinancialStatus,
+  showPublicExpenseDetail,
+} from "../src/controllers/memberController.js";
 
 describe("Member dashboard", () => {
   let req;
@@ -73,11 +84,14 @@ describe("Member dashboard", () => {
       received: [],
       sent: [],
     });
+    mocks.listOnlineMembers.mockResolvedValue([]);
 
     mocks.getFinancialSummary.mockResolvedValue({
       totalIncome: 500000,
       totalExpenses: 100000,
       netBalance: 400000,
+      approvedUnpaidCommitments: 50000,
+      pendingIncome: 25000,
     });
 
     mocks.listPublicExpenseSummaries.mockResolvedValue([
@@ -104,7 +118,14 @@ describe("Member dashboard", () => {
   });
 
   it("loads active and completed public expenses for the dashboard", async () => {
+    const onlineMembers = [
+      { user_id: "member-2", full_name: "Online Member", avatar_path: null },
+    ];
+    mocks.listOnlineMembers.mockResolvedValue(onlineMembers);
+
     await showDashboard(req, res, next);
+
+    expect(mocks.listOnlineMembers).toHaveBeenCalledWith("member-id");
 
     expect(mocks.listPublicExpenseSummaries).toHaveBeenCalledWith({
       limit: 100,
@@ -127,6 +148,7 @@ describe("Member dashboard", () => {
             id: "completed-expense-id",
           }),
         ],
+        onlineMembers,
         layout: "layouts/app",
       }),
     );
@@ -160,5 +182,43 @@ describe("Member dashboard", () => {
 
     expect(next).toHaveBeenCalledWith(error);
     expect(res.render).not.toHaveBeenCalled();
+  });
+
+  it("renders the financial details using the current summary", async () => {
+    await showFinancialStatus(req, res, next);
+
+    expect(res.render).toHaveBeenCalledWith(
+      "member/financial-status",
+      expect.objectContaining({
+        finance: expect.objectContaining({
+          totalIncome: 500000,
+          approvedUnpaidCommitments: 50000,
+        }),
+        layout: "layouts/app",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("renders a public expense detail for a signed-in member", async () => {
+    const expense = {
+      id: "expense-id",
+      title: "School outreach transport",
+      status: "pending",
+    };
+    req.params = { id: "expense-id" };
+    mocks.getPublicExpenseDetailsById.mockResolvedValue(expense);
+
+    await showPublicExpenseDetail(req, res, next);
+
+    expect(mocks.getPublicExpenseDetailsById).toHaveBeenCalledWith("expense-id");
+    expect(res.render).toHaveBeenCalledWith(
+      "member/expense-detail",
+      expect.objectContaining({
+        expense,
+        layout: "layouts/app",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
   });
 });

@@ -29,7 +29,12 @@
             <% } else if (r.status === 'accepted') { %><span class="badge badge--success">Accepted</span>
             <% } else if (r.status === 'declined') { %><span class="badge badge--danger">Declined</span>
             <% } else { %><span class="badge badge--muted"><%= r.status %></span><% } %>
-
+            <% if (r.status === 'accepted') { %>
+              <form method="post" action="/dashboard/mentorship/requests/<%= r.id %>/complete" style="margin: 0;">
+                <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn--primary btn--sm" onclick="return confirm('Mark this mentorship as completed?')">Mark completed</button>
+              </form>
+            <% } %>
             <% if (['pending', 'accepted'].includes(r.status)) { %>
               <form method="post" action="/dashboard/mentorship/requests/<%= r.id %>/cancel" style="margin: 0;">
                 <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
@@ -84,6 +89,12 @@
                 <button type="submit" class="btn btn--danger btn--sm">Decline</button>
               </form>
             </div>
+          <% } %>
+          <% if (r.status === 'accepted') { %>
+            <form method="post" action="/dashboard/mentorship/requests/<%= r.id %>/complete" style="margin: 0;">
+              <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+              <button type="submit" class="btn btn--primary btn--sm" onclick="return confirm('Mark this mentorship as completed?')">Mark completed</button>
+            </form>
           <% } %>
         </article>
       <% }) %>

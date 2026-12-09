@@ -13,7 +13,10 @@ import {
 } from "../models/eventModel.js";
 import { listPublishedStories } from "../models/storyModel.js";
 import { createEventSubmissionSignedUrl } from "../services/eventSubmissionFileService.js";
-import { listApprovedOpportunities } from "../models/opportunityModel.js";
+import {
+  listApprovedOpportunities,
+  listActiveOpportunityCategories,
+} from "../models/opportunityModel.js";
 import { query } from "../config/db.js";
 import {
   recordProfileView,
@@ -109,7 +112,7 @@ export async function showDirectory(req, res, next) {
     }));
 
     res.render("public/directory", {
-      title: "Directory â€” HOSA",
+      title: "Directory Ã¢â‚¬â€ HOSA",
       layout: "layouts/public",
       directoryPage: true,
       members: sanitizedMembers,
@@ -172,7 +175,7 @@ export async function showMemberDetail(req, res, next) {
     );
 
     return res.render("public/member-detail", {
-      title: `${fullName} â€” HOSA`,
+      title: `${fullName} Ã¢â‚¬â€ HOSA`,
       layout: "layouts/public",
       memberDetailPage: true,
       member: sanitizedMember,
@@ -218,7 +221,7 @@ export async function showEvents(req, res, next) {
       }),
     );
     res.render("public/events", {
-      title: "Events â€” HOSA",
+      title: "Events Ã¢â‚¬â€ HOSA",
       layout: "layouts/public",
       events,
       pagination: result,
@@ -261,7 +264,7 @@ export async function showEventDetail(req, res, next) {
       : [];
 
     res.render("public/event-detail", {
-      title: `${event.title} â€” HOSA`,
+      title: `${event.title} Ã¢â‚¬â€ HOSA`,
       layout: "layouts/public",
       event: eventForView,
       eventDocuments,
@@ -287,7 +290,7 @@ export async function showStories(req, res, next) {
         : 1;
     const result = await listPublishedStories({ page, limit: 20 });
     res.render("public/stories", {
-      title: "Alumni Stories â€” HOSA",
+      title: "Alumni Stories Ã¢â‚¬â€ HOSA",
       layout: "layouts/public",
       stories: result.rows,
       pagination: result,
@@ -308,7 +311,7 @@ export async function showStoryDetail(req, res, next) {
       });
     }
     res.render("public/story-detail", {
-      title: `${story.title} â€” HOSA`,
+      title: `${story.title} Ã¢â‚¬â€ HOSA`,
       layout: "layouts/public",
       story,
     });
@@ -322,27 +325,39 @@ export async function showStoryDetail(req, res, next) {
 export async function showJobs(req, res, next) {
   try {
     const category =
-      typeof req.query.category === "string" ? req.query.category : "";
+      typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const search =
+      typeof req.query.search === "string"
+        ? req.query.search.trim().slice(0, 100)
+        : "";
+
     const rawPage = typeof req.query.page === "string" ? req.query.page : "";
     const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : NaN;
 
     const page =
       Number.isSafeInteger(parsedPage) &&
       parsedPage > 0 &&
-      Number.isSafeInteger((parsedPage - 1) * 6)
+      Number.isSafeInteger((parsedPage - 1) * 24)
         ? parsedPage
         : 1;
-    const result = await listApprovedOpportunities({
-      category,
-      page,
-      limit: 24,
-    });
+
+    const [result, categories] = await Promise.all([
+      listApprovedOpportunities({
+        category,
+        search,
+        page,
+        limit: 24,
+      }),
+      listActiveOpportunityCategories(),
+    ]);
+
     res.render("public/jobs", {
-      title: "Jobs & Internships â€” HOSA",
+      title: "Jobs & Internships — HOSA",
       layout: "layouts/public",
       opportunities: result.rows,
       pagination: result,
-      filters: { category },
+      categories,
+      filters: { category, search },
     });
   } catch (err) {
     next(err);
@@ -375,7 +390,7 @@ export async function showArchive(req, res, next) {
     });
 
     res.render("public/archive", {
-      title: "Archive â€” HOSA",
+      title: "Archive Ã¢â‚¬â€ HOSA",
       layout: "layouts/public",
       pastEvents: eventsResult.rows,
       stories: storiesResult.rows,

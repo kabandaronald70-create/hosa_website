@@ -1,4 +1,5 @@
 ﻿import { query } from "../config/db.js";
+import { env } from "../config/env.js";
 import { UGANDA_DISTRICTS } from "../constants/registrationOptions.js";
 
 const PUBLIC_FIELDS = `
@@ -267,4 +268,50 @@ export async function getDistinctProfessions() {
   );
 
   return rows.map((row) => row.profession);
+}
+
+/**
+ * Lists publicly visible members with a session active in the last five minutes.
+ */
+export async function listOnlineMembers(viewerId, { limit = 16 } = {}) {
+  const safeLimit = Number.isInteger(limit)
+    ? Math.min(Math.max(limit, 1), 32)
+    : 16;
+
+  const { rows } = await query(
+    `WITH active_sessions AS (
+       SELECT
+         s.sess ->> 'userId' AS user_id,
+         s.expire - ($1::double precision * INTERVAL '1 millisecond') AS last_seen_at
+       FROM public.session s
+       WHERE s.expire > now()
+     ),
+     online_members AS (
+       SELECT DISTINCT ON (u.id)
+         u.id AS user_id,
+         COALESCE(
+           NULLIF(BTRIM(CONCAT_WS(' ', mp.first_name, mp.last_name)), ''),
+           NULLIF(BTRIM(mp.display_name), ''),
+           'HOSA Member'
+         ) AS full_name,
+         mp.avatar_path,
+         s.last_seen_at
+       FROM active_sessions s
+       JOIN public.users u ON u.id::text = s.user_id
+       JOIN public.member_profiles mp ON mp.user_id = u.id
+       WHERE s.user_id <> $2::text
+         AND s.last_seen_at >= now() - INTERVAL '5 minutes'
+         AND u.status = 'active'
+         AND u.membership_approved_at IS NOT NULL
+         AND mp.public_visibility = TRUE
+       ORDER BY u.id, s.last_seen_at DESC
+     )
+     SELECT user_id, full_name, avatar_path
+     FROM online_members
+     ORDER BY last_seen_at DESC
+     LIMIT $3`,
+    [env.session.maxAgeMs, viewerId, safeLimit],
+  );
+
+  return rows;
 }
