@@ -8,6 +8,10 @@ import {
   requireExpenseWorkflowAccess,
 } from "../middleware/requireFinanceAccess.js";
 import { requireRegionalReportsAccess } from "../middleware/requireRegionalReportsAccess.js";
+import {
+  requirePublicityDashboardAccess,
+  requirePublicityExpenseAccess,
+} from "../middleware/requirePublicityAccess.js";
 
 import {
   showPendingBusinesses,
@@ -17,6 +21,12 @@ import {
 } from "../controllers/businessController.js";
 
 import { showAnalyticsDashboard } from "../controllers/analyticsController.js";
+import {
+  showPublicityDashboard,
+  showPublicityActivity,
+  showPublicityExpenses,
+  showPublicityExpenseDetail,
+} from "../controllers/publicityController.js";
 
 import {
   showAdminProjects,
@@ -78,6 +88,11 @@ import {
 } from "../controllers/adminController.js";
 
 import {
+  showAdminEventAttendance,
+  actionMarkAdminEventAttendance,
+} from "../controllers/eventAttendanceController.js";
+
+import {
   showAdminCampaigns,
   actionCreateCampaign,
   actionToggleCampaignBusiness,
@@ -87,6 +102,7 @@ import {
 
 import {
   showFinanceDashboard,
+  actionCreatePublicityExpense,
   actionVerifyContribution,
   actionRejectContribution,
   showFinanceContributionProof,
@@ -98,6 +114,19 @@ import {
   actionExportAllExpenses,
   actionExportSingleExpense,
 } from "../controllers/financeController.js";
+
+import {
+  downloadEventSubmissionSupportingDocumentForReviewer,
+} from "../controllers/eventSubmissionDocumentController.js";
+
+import {
+  showEventSubmissionReviewQueue,
+  showEventSubmissionReview,
+  actionStartEventSubmissionReview,
+  actionRequestEventSubmissionChanges,
+  actionRejectEventSubmission,
+  actionApproveEventSubmission,
+} from "../controllers/eventSubmissionReviewController.js";
 
 const router = Router();
 
@@ -120,16 +149,31 @@ router.use("/admin", (req, res, next) => {
 
   const isProjectsRoute =
     req.path === "/projects" || req.path.startsWith("/projects/");
-
   const isProjectProposalsRoute =
     req.path === "/project-proposals" ||
     req.path.startsWith("/project-proposals/");
+
+  const isEventSubmissionsRoute =
+    req.path === "/event-submissions" ||
+    req.path.startsWith("/event-submissions/");
+
+  const isPublicityRoute =
+    req.path === "/publicity" ||
+    req.path.startsWith("/publicity/");
+
+  const isPublicityContentRoute =
+    ["/events", "/announcements", "/campaigns"].some(
+      (base) => req.path === base || req.path.startsWith(`${base}/`),
+    );
 
   if (
     isRegionalReportsRoute ||
     isFinanceRoute ||
     isProjectsRoute ||
-    isProjectProposalsRoute
+    isProjectProposalsRoute ||
+    isEventSubmissionsRoute ||
+    isPublicityRoute ||
+    isPublicityContentRoute
   ) {
     return next();
   }
@@ -138,6 +182,46 @@ router.use("/admin", (req, res, next) => {
 });
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Publicity Dashboard
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/admin/publicity",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showPublicityDashboard,
+);
+
+router.get(
+  "/admin/publicity/activity",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showPublicityActivity,
+);
+
+// Publicity expense requests — restricted to the active Publicity appointee.
+router.get(
+  "/admin/publicity/expenses",
+  requireAuth,
+  requirePublicityExpenseAccess,
+  showPublicityExpenses,
+);
+
+router.post(
+  "/admin/publicity/expenses",
+  requireAuth,
+  requirePublicityExpenseAccess,
+  csrfCheck,
+  actionCreatePublicityExpense,
+);
+
+router.get(
+  "/admin/publicity/expenses/:id",
+  requireAuth,
+  requirePublicityExpenseAccess,
+  showPublicityExpenseDetail,
+);
 // Members
 // ---------------------------------------------------------------------------
 
@@ -169,13 +253,27 @@ router.post(
 // Events
 // ---------------------------------------------------------------------------
 
-router.get("/admin/events", showEventsList);
-router.get("/admin/events/new", showNewEventForm);
-router.post("/admin/events/new", actionCreateEvent);
-router.get("/admin/events/:id", showEventDetail);
-router.get("/admin/events/:id/edit", showEditEventForm);
-router.post("/admin/events/:id/update", actionUpdateEvent);
-router.post("/admin/events/:id/status", actionSetEventStatus);
+router.get("/admin/events", requireAuth, requirePublicityDashboardAccess, showEventsList);
+router.get("/admin/events/new", requireAuth, requirePublicityDashboardAccess, showNewEventForm);
+router.post("/admin/events/new", requireAuth, requirePublicityDashboardAccess, actionCreateEvent);
+router.get("/admin/events/:id", requireAuth, requirePublicityDashboardAccess, showEventDetail);
+router.get("/admin/events/:id/edit", requireAuth, requirePublicityDashboardAccess, showEditEventForm);
+router.post("/admin/events/:id/update", requireAuth, requirePublicityDashboardAccess, actionUpdateEvent);
+router.post("/admin/events/:id/status", requireAuth, requirePublicityDashboardAccess, actionSetEventStatus);
+
+router.get(
+  "/admin/events/:eventId/attendance",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showAdminEventAttendance,
+);
+router.post(
+  "/admin/events/:eventId/attendance",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  csrfCheck,
+  actionMarkAdminEventAttendance,
+);
 
 // ---------------------------------------------------------------------------
 // Audit log
@@ -189,9 +287,9 @@ router.get("/admin/audit/:id", showAuditDetail);
 // Announcements
 // ---------------------------------------------------------------------------
 
-router.get("/admin/announcements", showAdminAnnouncements);
-router.post("/admin/announcements", submitAnnouncement);
-router.post("/admin/announcements/:id/delete", removeAnnouncement);
+router.get("/admin/announcements", requireAuth, requirePublicityDashboardAccess, showAdminAnnouncements);
+router.post("/admin/announcements", requireAuth, requirePublicityDashboardAccess, submitAnnouncement);
+router.post("/admin/announcements/:id/delete", requireAuth, requirePublicityDashboardAccess, removeAnnouncement);
 
 // ---------------------------------------------------------------------------
 // Reports
@@ -272,31 +370,11 @@ router.post(
 // Campaigns
 // ---------------------------------------------------------------------------
 
-router.get(
-  "/admin/campaigns",
-  requireRole("admin", "super_admin"),
-  showAdminCampaigns,
-);
-router.post(
-  "/admin/campaigns",
-  requireRole("admin", "super_admin"),
-  actionCreateCampaign,
-);
-router.post(
-  "/admin/campaigns/toggle-business",
-  requireRole("admin", "super_admin"),
-  actionToggleCampaignBusiness,
-);
-router.post(
-  "/admin/campaigns/:id/update",
-  requireRole("admin", "super_admin"),
-  actionUpdateCampaign,
-);
-router.post(
-  "/admin/campaigns/:id/delete",
-  requireRole("admin", "super_admin"),
-  actionDeleteCampaign,
-);
+router.get("/admin/campaigns", requireAuth, requirePublicityDashboardAccess, showAdminCampaigns);
+router.post("/admin/campaigns", requireAuth, requirePublicityDashboardAccess, actionCreateCampaign);
+router.post("/admin/campaigns/toggle-business", requireAuth, requirePublicityDashboardAccess, actionToggleCampaignBusiness);
+router.post("/admin/campaigns/:id/update", requireAuth, requirePublicityDashboardAccess, actionUpdateCampaign);
+router.post("/admin/campaigns/:id/delete", requireAuth, requirePublicityDashboardAccess, actionDeleteCampaign);
 
 // ---------------------------------------------------------------------------
 // Financial Management
@@ -537,6 +615,61 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
+// Event submission review workflow.
+// Publicity, Chairperson and Super Admin have equal review authority.
+router.get(
+  "/admin/event-submissions",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showEventSubmissionReviewQueue,
+);
+
+router.get(
+  "/admin/event-submissions/:id/documents/:documentId/download",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  downloadEventSubmissionSupportingDocumentForReviewer,
+);
+
+router.get(
+  "/admin/event-submissions/:id",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showEventSubmissionReview,
+);
+
+router.post(
+  "/admin/event-submissions/:id/start-review",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  csrfCheck,
+  actionStartEventSubmissionReview,
+);
+
+router.post(
+  "/admin/event-submissions/:id/request-changes",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  csrfCheck,
+  actionRequestEventSubmissionChanges,
+);
+
+router.post(
+  "/admin/event-submissions/:id/reject",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  csrfCheck,
+  actionRejectEventSubmission,
+);
+
+router.post(
+  "/admin/event-submissions/:id/approve",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  csrfCheck,
+  actionApproveEventSubmission,
+);
+
 // Project proposal approval workflow.
 router.get(
   "/admin/project-proposals",

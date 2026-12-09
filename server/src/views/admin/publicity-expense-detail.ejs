@@ -1,0 +1,115 @@
+<div class="page-header" style="margin-bottom: var(--space-5);">
+  <div>
+    <h1>Expense Request Details</h1>
+    <p style="color: var(--muted); margin-top: var(--space-2);">
+      View the request and follow its finance approval progress.
+    </p>
+  </div>
+
+  <a href="/admin/publicity/expenses" class="btn btn--ghost">
+    Back to Expense Requests
+  </a>
+</div>
+
+<section class="card" style="margin-bottom: var(--space-5);">
+  <h2 style="margin-top: 0;"><%= expense.title %></h2>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4);">
+    <div>
+      <p style="color: var(--muted); margin-bottom: 4px;">Requested Amount</p>
+      <h3 style="margin-top: 0;">
+        <%= expense.currency || "UGX" %>
+        <%= Number(expense.amount).toLocaleString("en-UG") %>
+      </h3>
+    </div>
+
+    <div>
+      <p style="color: var(--muted); margin-bottom: 4px;">Status</p>
+      <strong><%= expense.status || "Pending" %></strong>
+    </div>
+
+    <div>
+      <p style="color: var(--muted); margin-bottom: 4px;">Current Approval Stage</p>
+      <strong><%= expense.approval_stage || "Pending" %></strong>
+    </div>
+
+    <div>
+      <p style="color: var(--muted); margin-bottom: 4px;">Submitting Office</p>
+      <strong><%= expense.submitted_office || "Publicity" %></strong>
+    </div>
+  </div>
+
+  <hr style="border: 0; border-top: 1px solid var(--line); margin: var(--space-4) 0;">
+
+  <p>
+    <strong>Category:</strong>
+    <%= expense.category || "Other" %>
+  </p>
+
+  <p>
+    <strong>Description:</strong>
+    <br>
+    <%= expense.description || "No description provided." %>
+  </p>
+
+  <p>
+    <strong>Submitted by:</strong>
+    <%= [expense.requester_first_name, expense.requester_last_name]
+      .filter(Boolean).join(" ") || "HOSA member" %>
+  </p>
+
+  <p>
+    <strong>Date submitted:</strong>
+    <%= expense.created_at
+      ? new Date(expense.created_at).toLocaleString("en-GB")
+      : "—" %>
+  </p>
+
+  <% if (expense.rejection_reason) { %>
+    <div style="padding: var(--space-3); border: 1px solid var(--danger); border-radius: var(--radius-sm); background: #fff5f5;">
+      <h3 style="color: var(--danger); margin-top: 0;">Reason for Rejection</h3>
+      <p style="margin-bottom: 0;"><%= expense.rejection_reason %></p>
+    </div>
+  <% } %>
+</section>
+
+<section class="card">
+  <h2 style="margin-top: 0;">Approval History</h2>
+
+  <% if (!history || history.length === 0) { %>
+    <p style="color: var(--muted);">
+      No approval history has been recorded yet.
+    </p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Responsible Office</th>
+            <th>Recorded By</th>
+            <th>Date and Time</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <% history.forEach((entry) => { %>
+            <tr>
+              <td><%= entry.action %></td>
+              <td><%= entry.actor_role || "—" %></td>
+              <td>
+                <%= [entry.actor_first_name, entry.actor_last_name]
+                  .filter(Boolean).join(" ") || "System" %>
+              </td>
+              <td>
+                <%= entry.created_at
+                  ? new Date(entry.created_at).toLocaleString("en-GB")
+                  : "—" %>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>

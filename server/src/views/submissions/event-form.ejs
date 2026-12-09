@@ -1,0 +1,327 @@
+<%
+  const formValues = values || {};
+  const errors = fieldErrors || {};
+  const existingDocuments = submission?.documents || [];
+  const supportingCount = existingDocuments.filter(
+    (document) => document.document_type === "supporting_document"
+  ).length;
+  const remainingDocuments = Math.max(0, 3 - supportingCount);
+  const formAction = isEditing
+    ? `/dashboard/event-submissions/${submission.id}`
+    : "/dashboard/event-submissions";
+%>
+
+<section class="page-header" style="margin-bottom: var(--space-5);">
+  <a href="/dashboard/submissions" class="btn btn--ghost">← My submissions</a>
+  <h1 style="margin-top: var(--space-3);">
+    <%= isEditing ? "Edit event submission" : "Propose an event" %>
+  </h1>
+  <p style="color: var(--muted);">
+    Provide the event details below. You can save your proposal as a draft
+    and submit it for review when it is ready.
+  </p>
+</section>
+
+<% if (Object.keys(errors).length > 0) { %>
+  <div class="alert alert--error" role="alert">
+    <strong>Please correct the following:</strong>
+    <ul style="margin: var(--space-2) 0 0 var(--space-4); padding: 0;">
+      <% Object.entries(errors).forEach(([field, message]) => { %>
+        <li><%= field.replace(/_/g, " ") %>: <%= message %></li>
+      <% }) %>
+    </ul>
+  </div>
+<% } %>
+
+<form
+  method="post"
+  action="<%= formAction %>"
+  enctype="multipart/form-data"
+  novalidate
+>
+  <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+
+  <section class="card" style="margin-bottom: var(--space-4);">
+    <h2>Event information</h2>
+
+    <div class="field">
+      <label for="title">Event title <span aria-hidden="true">*</span></label>
+      <input
+        id="title"
+        name="title"
+        type="text"
+        required
+        maxlength="200"
+        value="<%= formValues.title || '' %>"
+      >
+      <% if (errors.title) { %><span class="field-error"><%= errors.title %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="description">Event description</label>
+      <textarea
+        id="description"
+        name="description"
+        rows="6"
+        maxlength="5000"
+      ><%= formValues.description || '' %></textarea>
+      <span class="field-hint">Maximum 5,000 characters.</span>
+      <% if (errors.description) { %><span class="field-error"><%= errors.description %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="venue">Venue</label>
+      <input
+        id="venue"
+        name="venue"
+        type="text"
+        maxlength="300"
+        value="<%= formValues.venue || '' %>"
+      >
+      <% if (errors.venue) { %><span class="field-error"><%= errors.venue %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="district">District</label>
+      <input
+        id="district"
+        name="district"
+        type="text"
+        maxlength="120"
+        value="<%= formValues.district || '' %>"
+      >
+      <% if (errors.district) { %><span class="field-error"><%= errors.district %></span><% } %>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3);">
+      <div class="field">
+        <label for="latitude">Latitude</label>
+        <input
+          id="latitude"
+          name="latitude"
+          type="number"
+          step="any"
+          min="-90"
+          max="90"
+          value="<%= formValues.latitude ?? '' %>"
+        >
+        <% if (errors.latitude) { %><span class="field-error"><%= errors.latitude %></span><% } %>
+      </div>
+
+      <div class="field">
+        <label for="longitude">Longitude</label>
+        <input
+          id="longitude"
+          name="longitude"
+          type="number"
+          step="any"
+          min="-180"
+          max="180"
+          value="<%= formValues.longitude ?? '' %>"
+        >
+        <% if (errors.longitude) { %><span class="field-error"><%= errors.longitude %></span><% } %>
+      </div>
+    </div>
+    <p class="field-hint">Coordinates are optional, but provide both if you use them.</p>
+  </section>
+
+  <section class="card" style="margin-bottom: var(--space-4);">
+    <h2>Event schedule</h2>
+
+    <div class="field">
+      <label for="starts_at">Event starts <span aria-hidden="true">*</span></label>
+      <input
+        id="starts_at"
+        name="starts_at"
+        type="datetime-local"
+        required
+        value="<%= formValues.starts_at || '' %>"
+      >
+      <% if (errors.starts_at) { %><span class="field-error"><%= errors.starts_at %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="ends_at">Event ends</label>
+      <input
+        id="ends_at"
+        name="ends_at"
+        type="datetime-local"
+        value="<%= formValues.ends_at || '' %>"
+      >
+      <% if (errors.ends_at) { %><span class="field-error"><%= errors.ends_at %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="registration_deadline">Registration deadline</label>
+      <input
+        id="registration_deadline"
+        name="registration_deadline"
+        type="datetime-local"
+        value="<%= formValues.registration_deadline || '' %>"
+      >
+      <% if (errors.registration_deadline) { %><span class="field-error"><%= errors.registration_deadline %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="timezone">Time zone</label>
+      <input
+        id="timezone"
+        name="timezone"
+        type="text"
+        maxlength="80"
+        required
+        value="<%= formValues.timezone || 'Africa/Kampala' %>"
+      >
+      <span class="field-hint">Default: Africa/Kampala (Uganda time).</span>
+      <% if (errors.timezone) { %><span class="field-error"><%= errors.timezone %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="capacity">Maximum capacity</label>
+      <input
+        id="capacity"
+        name="capacity"
+        type="number"
+        min="1"
+        max="100000"
+        step="1"
+        value="<%= formValues.capacity ?? '' %>"
+      >
+      <span class="field-hint">Leave blank if there is no fixed capacity.</span>
+      <% if (errors.capacity) { %><span class="field-error"><%= errors.capacity %></span><% } %>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom: var(--space-4);">
+    <h2>Event organiser and contact</h2>
+
+    <div class="field">
+      <label for="publisher_type">Organiser type <span aria-hidden="true">*</span></label>
+      <select id="publisher_type" name="publisher_type" required>
+        <option value="">Select organiser type</option>
+        <option value="person" <%= formValues.publisher_type === "person" ? "selected" : "" %>>Individual</option>
+        <option value="organisation" <%= formValues.publisher_type === "organisation" ? "selected" : "" %>>Organisation</option>
+        <option value="group" <%= formValues.publisher_type === "group" ? "selected" : "" %>>Group</option>
+      </select>
+      <% if (errors.publisher_type) { %><span class="field-error"><%= errors.publisher_type %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="publisher_name">Organiser name <span aria-hidden="true">*</span></label>
+      <input
+        id="publisher_name"
+        name="publisher_name"
+        type="text"
+        required
+        maxlength="200"
+        value="<%= formValues.publisher_name || '' %>"
+      >
+      <% if (errors.publisher_name) { %><span class="field-error"><%= errors.publisher_name %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="contact_phone">Contact phone <span aria-hidden="true">*</span></label>
+      <input
+        id="contact_phone"
+        name="contact_phone"
+        type="tel"
+        required
+        minlength="5"
+        maxlength="40"
+        value="<%= formValues.contact_phone || '' %>"
+      >
+      <% if (errors.contact_phone) { %><span class="field-error"><%= errors.contact_phone %></span><% } %>
+    </div>
+
+    <div class="field">
+      <label for="contact_email">Contact email</label>
+      <input
+        id="contact_email"
+        name="contact_email"
+        type="email"
+        maxlength="254"
+        value="<%= formValues.contact_email || '' %>"
+      >
+      <% if (errors.contact_email) { %><span class="field-error"><%= errors.contact_email %></span><% } %>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom: var(--space-4);">
+    <h2>Event attachments</h2>
+    <p class="field-hint">
+      A poster is optional. You may attach up to three supporting documents.
+      Each supporting document must be no larger than 5 MB.
+    </p>
+
+    <div class="field">
+      <label for="poster">Event poster</label>
+      <input
+        id="poster"
+        name="poster"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+      >
+      <span class="field-hint">JPEG, PNG or WebP. Maximum 2 MB. Selecting a new poster replaces the existing one.</span>
+    </div>
+
+    <div class="field">
+      <label for="supporting_documents">Supporting documents</label>
+      <input
+        id="supporting_documents"
+        name="supporting_documents"
+        type="file"
+        multiple
+        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        <%= remainingDocuments === 0 ? "disabled" : "" %>
+      >
+      <span class="field-hint">
+        PDF, DOC or DOCX. Maximum 5 MB each.
+        <%= remainingDocuments %> additional file(s) can be added to this submission.
+      </span>
+    </div>
+  </section>
+
+  <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+    <button type="submit" class="btn btn--primary">
+      <%= isEditing ? "Save changes" : "Create event draft" %>
+    </button>
+    <a
+      href="<%= isEditing ? `/dashboard/event-submissions/${submission.id}` : '/dashboard/submissions' %>"
+      class="btn btn--ghost"
+    >Cancel</a>
+  </div>
+</form>
+
+<% if (isEditing && existingDocuments.length > 0) { %>
+  <section class="card" style="margin-top: var(--space-5);">
+    <h2>Existing attachments</h2>
+
+    <% existingDocuments.forEach((document) => { %>
+      <article style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
+        <div>
+          <strong><%= document.original_filename %></strong>
+          <p style="margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm);">
+            <%= document.document_type === "poster" ? "Event poster" : "Supporting document" %>
+            · <%= (Number(document.file_size_bytes) / (1024 * 1024)).toFixed(2) %> MB
+          </p>
+        </div>
+
+        <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+          <a
+            class="btn btn--ghost"
+            href="/dashboard/event-submissions/<%= submission.id %>/documents/<%= document.id %>/download"
+          >Download</a>
+
+          <form
+            method="post"
+            action="/dashboard/event-submissions/<%= submission.id %>/documents/<%= document.id %>/delete"
+            onsubmit="return confirm('Remove this attachment?');"
+          >
+            <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+            <button type="submit" class="btn btn--ghost">Remove</button>
+          </form>
+        </div>
+      </article>
+    <% }) %>
+  </section>
+<% } %>

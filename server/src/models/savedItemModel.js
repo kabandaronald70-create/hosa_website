@@ -64,7 +64,8 @@ export async function listMySavedEnriched(userId) {
       : query(
           `SELECT id, slug, title, starts_at AS sub, venue AS sub2
              FROM events
-            WHERE id::text = ANY($1::text[]) OR slug = ANY($1::text[])`,
+            WHERE (id::text = ANY($1::text[]) OR slug = ANY($1::text[]))
+              AND COALESCE(ends_at, starts_at) >= NOW()`,
           [eventsIds],
         ),
 

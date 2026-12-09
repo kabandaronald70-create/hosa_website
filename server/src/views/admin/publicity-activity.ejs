@@ -1,0 +1,134 @@
+﻿<div class="page-header" style="margin-bottom: var(--space-5);">
+  <div>
+    <h1>Publicity Activity Log</h1>
+    <p style="color: var(--muted); margin-top: var(--space-2);">
+      Review events, announcements and campaign management activities.
+    </p>
+  </div>
+
+  <a href="/admin/publicity" class="btn btn-secondary">
+    ← Back to Publicity Dashboard
+  </a>
+</div>
+
+<section class="card">
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4);">
+    <div>
+      <h2 style="margin: 0;">Activity history</h2>
+      <p style="color: var(--muted); margin-top: var(--space-1);">
+        <%= activity.total %> recorded activities
+      </p>
+    </div>
+
+    <span class="badge">
+      Page <%= activity.page %> of <%= activity.pages %>
+    </span>
+  </div>
+
+  <% if (!activity.rows.length) { %>
+    <div style="padding: var(--space-5); text-align: center;">
+      <h3>No publicity activity recorded yet</h3>
+      <p style="color: var(--muted);">
+        Events, announcements and campaign management activities
+        will appear here when recorded.
+      </p>
+    </div>
+  <% } else { %>
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr>
+            <th style="text-align: left; padding: var(--space-3);">Activity</th>
+            <th style="text-align: left; padding: var(--space-3);">Target</th>
+            <th style="text-align: left; padding: var(--space-3);">Performed by</th>
+            <th style="text-align: left; padding: var(--space-3);">Date and time</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <% activity.rows.forEach((item) => { %>
+            <%
+              const actionLabels = {
+                "event.create": "Created event",
+                "event.update": "Updated event",
+                "event.publish": "Published event",
+                "event.unpublish": "Unpublished event",
+                "event.cancel": "Cancelled event",
+                "event.archive": "Archived event",
+                "announcement.create": "Created announcement",
+                "announcement.delete": "Deleted announcement",
+                "campaign.create": "Created campaign",
+                "campaign.update": "Updated campaign",
+                "campaign.delete": "Deleted campaign",
+                "campaign.business_add": "Added business to campaign",
+                "campaign.business_remove": "Removed business from campaign"
+              };
+
+              const targetName =
+                item.target_title ||
+                (item.target_type
+                  ? item.target_type.replace(/_/g, " ")
+                  : "Publicity record");
+
+              const activityDate = new Date(item.occurred_at);
+              const validDate = !Number.isNaN(activityDate.getTime());
+            %>
+
+            <tr>
+              <td style="padding: var(--space-3);">
+                <strong>
+                  <%= actionLabels[item.action] || "Publicity activity" %>
+                </strong>
+              </td>
+
+              <td style="padding: var(--space-3);">
+                <%= targetName %>
+              </td>
+
+              <td style="padding: var(--space-3);">
+                <%= item.actor_name || "Former member" %>
+              </td>
+
+              <td style="padding: var(--space-3);">
+                <% if (validDate) { %>
+                  <time datetime="<%= activityDate.toISOString() %>">
+                    <%= activityDate.toLocaleString("en-UG", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                      timeZone: "Africa/Kampala"
+                    }) %>
+                  </time>
+                <% } else { %>
+                  <span>Unavailable</span>
+                <% } %>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+
+    <% if (activity.pages > 1) { %>
+      <nav
+        style="display: flex; justify-content: center; align-items: center; gap: var(--space-3); margin-top: var(--space-5);"
+        aria-label="Publicity activity pagination"
+      >
+        <% if (activity.page > 1) { %>
+          <a class="btn btn-secondary" href="?page=<%= activity.page - 1 %>">
+            ← Previous
+          </a>
+        <% } %>
+
+        <span>
+          Page <%= activity.page %> of <%= activity.pages %>
+        </span>
+
+        <% if (activity.page < activity.pages) { %>
+          <a class="btn btn-secondary" href="?page=<%= activity.page + 1 %>">
+            Next →
+          </a>
+        <% } %>
+      </nav>
+    <% } %>
+  <% } %>
+</section>

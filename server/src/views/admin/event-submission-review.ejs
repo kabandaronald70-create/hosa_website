@@ -1,0 +1,219 @@
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-5);">
+  <div>
+    <a href="/admin/event-submissions" class="btn btn--ghost" style="padding-left: 0;">Back to review queue</a>
+    <h1 style="margin: var(--space-2) 0;"><%= submission.title %></h1>
+    <span class="badge badge--secondary"><%= submission.status.replaceAll("_", " ") %></span>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: var(--space-4);">
+  <h2 style="margin-top: 0;">Submission details</h2>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3);">
+    <div>
+      <strong>Venue</strong>
+      <p><%= submission.venue || "Not specified" %></p>
+    </div>
+    <div>
+      <strong>District</strong>
+      <p><%= submission.district || "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Start</strong>
+      <p><%= submission.starts_at ? new Date(submission.starts_at).toLocaleString("en-GB", { timeZone: submission.timezone || "Africa/Kampala" }) : "Not specified" %></p>
+    </div>
+    <div>
+      <strong>End</strong>
+      <p><%= submission.ends_at ? new Date(submission.ends_at).toLocaleString("en-GB", { timeZone: submission.timezone || "Africa/Kampala" }) : "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Timezone</strong>
+      <p><%= submission.timezone || "Africa/Kampala" %></p>
+    </div>
+    <div>
+      <strong>Registration deadline</strong>
+      <p><%= submission.registration_deadline ? new Date(submission.registration_deadline).toLocaleString("en-GB", { timeZone: submission.timezone || "Africa/Kampala" }) : "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Capacity</strong>
+      <p><%= submission.capacity ?? "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Publisher type</strong>
+      <p><%= submission.publisher_type || "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Publisher name</strong>
+      <p><%= submission.publisher_name || "Not specified" %></p>
+    </div>
+    <div>
+      <strong>Submitter</strong>
+      <p><%= submission.submitted_by %></p>
+    </div>
+    <div>
+      <strong>Contact phone</strong>
+      <p><%= submission.contact_phone || "Not provided" %></p>
+    </div>
+    <div>
+      <strong>Contact email</strong>
+      <p><%= submission.contact_email || "Not provided" %></p>
+    </div>
+  </div>
+
+  <% if (submission.latitude != null && submission.longitude != null) { %>
+    <p><strong>Coordinates:</strong> <%= submission.latitude %>, <%= submission.longitude %></p>
+  <% } %>
+
+  <hr>
+
+  <h3>Description</h3>
+  <div style="white-space: pre-wrap; overflow-wrap: anywhere;"><%= submission.description || "No description provided." %></div>
+
+  <% if (submission.rejection_reason) { %>
+    <hr>
+    <h3>Rejection reason</h3>
+    <p style="white-space: pre-wrap;"><%= submission.rejection_reason %></p>
+  <% } %>
+</div>
+
+<div class="card" style="margin-bottom: var(--space-4);">
+  <h2 style="margin-top: 0;">Attached documents</h2>
+
+  <% const documents = submission.documents || []; %>
+  <% if (documents.length === 0) { %>
+    <p>No documents were attached to this submission.</p>
+  <% } else { %>
+    <div style="display: flex; flex-direction: column; gap: var(--space-3);">
+      <% documents.forEach((document) => { %>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2);">
+          <div>
+            <strong><%= document.original_filename %></strong>
+            <p style="margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm);">
+              <%= document.document_type.replaceAll("_", " ") %>
+              · <%= document.mime_type %>
+              · <%= Math.ceil(document.file_size_bytes / 1024) %> KB
+            </p>
+          </div>
+
+          <% if (document.document_type === "supporting_document") { %>
+            <a
+              class="btn btn--secondary btn--sm"
+              href="/admin/event-submissions/<%= submission.id %>/documents/<%= document.id %>/download"
+              rel="noopener noreferrer"
+            >Download document</a>
+          <% } else { %>
+            <span class="badge badge--secondary">Poster attachment</span>
+          <% } %>
+        </div>
+      <% }) %>
+    </div>
+  <% } %>
+  <p style="font-size: var(--text-xs); color: var(--muted); margin-bottom: 0;">
+    Supporting documents are delivered through an authorised, short-lived download link.
+  </p>
+</div>
+
+<div class="card" style="margin-bottom: var(--space-4);">
+  <h2 style="margin-top: 0;">Review history</h2>
+
+  <% const history = submission.history || []; %>
+  <% if (history.length === 0) { %>
+    <p>No review actions have been recorded yet.</p>
+  <% } else { %>
+    <div style="display: flex; flex-direction: column; gap: var(--space-3);">
+      <% history.forEach((entry) => { %>
+        <article style="border-left: 3px solid var(--border); padding-left: var(--space-3);">
+          <strong><%= entry.action.replaceAll("_", " ") %></strong>
+          <p style="margin: var(--space-1) 0; color: var(--muted); font-size: var(--text-sm);">
+            <%= entry.reviewer_email || "System" %>
+            · <%= new Date(entry.created_at).toLocaleString("en-GB", { timeZone: "Africa/Kampala" }) %>
+          </p>
+          <% if (entry.previous_status || entry.new_status) { %>
+            <p style="margin: var(--space-1) 0; font-size: var(--text-sm);">
+              <%= entry.previous_status || "—" %> → <%= entry.new_status || "—" %>
+            </p>
+          <% } %>
+          <% if (entry.comments) { %>
+            <p style="white-space: pre-wrap; margin-bottom: 0;"><%= entry.comments %></p>
+          <% } %>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
+</div>
+
+<% const activeReviewStatus = ["submitted", "under_review", "resubmitted"].includes(submission.status); %>
+
+<% if (activeReviewStatus && !reviewerAlreadyDecided) { %>
+  <div class="card" style="margin-bottom: var(--space-4);">
+    <h2 style="margin-top: 0;">Reviewer actions</h2>
+
+    <p style="color: var(--muted);">
+      Starting a review does not reserve this submission. Other authorised reviewers
+      retain equal authority to review and act. Your first substantive decision in
+      this review cycle prevents you from making another decision in that same cycle.
+    </p>
+
+    <form method="post" action="/admin/event-submissions/<%= submission.id %>/start-review" style="margin-bottom: var(--space-4);">
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <button type="submit" class="btn btn--secondary">
+        Start review
+      </button>
+    </form>
+
+    <hr>
+
+    <h3>Request changes</h3>
+    <form method="post" action="/admin/event-submissions/<%= submission.id %>/request-changes" style="margin-bottom: var(--space-4);">
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <div class="field">
+        <label for="review-comments">Explain the changes required</label>
+        <textarea id="review-comments" name="comments" rows="5" maxlength="3000" required></textarea>
+      </div>
+      <button type="submit" class="btn btn--secondary">Request changes</button>
+    </form>
+
+    <hr>
+
+    <h3>Reject submission</h3>
+    <form method="post" action="/admin/event-submissions/<%= submission.id %>/reject" style="margin-bottom: var(--space-4);">
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <div class="field">
+        <label for="rejection-reason">Reason for rejection (required)</label>
+        <textarea id="rejection-reason" name="reason" rows="4" maxlength="3000" required></textarea>
+      </div>
+      <button
+        type="submit"
+        class="btn btn--secondary"
+        style="color: var(--danger);"
+        onclick="return confirm('Reject this submission? Rejection is terminal.');"
+      >Reject submission</button>
+    </form>
+
+    <hr>
+
+    <h3>Approve and publish</h3>
+    <p>
+      Approval immediately publishes this event. The approval and publication
+      will both be recorded in the review history.
+    </p>
+    <form method="post" action="/admin/event-submissions/<%= submission.id %>/approve">
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <button
+        type="submit"
+        class="btn btn--primary"
+        onclick="return confirm('Approve and publish this event immediately? It will become publicly available.');"
+      >Approve &amp; Publish</button>
+    </form>
+  </div>
+<% } else if (reviewerAlreadyDecided && activeReviewStatus) { %>
+  <div class="card">
+    <h2>Review decision already recorded</h2>
+    <p>You have already made a substantive decision on this submission in the current review cycle. You can still view its details and history.</p>
+  </div>
+<% } else { %>
+  <div class="card">
+    <h2>Review closed</h2>
+    <p>This submission is no longer in an active review status. No further reviewer actions are available.</p>
+  </div>
+<% } %>

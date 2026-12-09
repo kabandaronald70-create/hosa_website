@@ -1,0 +1,252 @@
+<%
+  const statusLabels = {
+    draft: "Draft",
+    submitted: "Awaiting review",
+    resubmitted: "Resubmitted — awaiting review",
+    under_review: "Under review",
+    changes_requested: "Changes requested",
+    approved: "Approved",
+    published: "Published",
+    rejected: "Rejected",
+    archived: "Archived",
+  };
+
+  const statusLabel = statusLabels[submission.status] || submission.status;
+  const documents = submission.documents || [];
+  const history = submission.history || [];
+
+  const formatDate = (value) => {
+    if (!value) return "Not specified";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Not specified";
+
+    return new Intl.DateTimeFormat("en-UG", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: submission.timezone || "Africa/Kampala",
+    }).format(date);
+  };
+
+  const formatAction = (action) => ({
+    submitted: "Submission sent for review",
+    resubmitted: "Submission resubmitted",
+    started_review: "Review started",
+    changes_requested: "Changes requested",
+    approved: "Submission approved",
+    published: "Event published",
+    rejected: "Submission rejected",
+  }[action] || String(action || "").replace(/_/g, " "));
+%>
+
+<section class="page-header" style="margin-bottom: var(--space-5);">
+  <a href="/dashboard/submissions" class="btn btn--ghost">← My submissions</a>
+
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-3);">
+    <div>
+      <h1><%= submission.title %></h1>
+      <p style="color: var(--muted);">
+        Created <%= formatDate(submission.created_at) %>
+      </p>
+    </div>
+
+    <span class="status-badge status-badge--<%= submission.status %>">
+      <%= statusLabel %>
+    </span>
+  </div>
+</section>
+
+<% if (submission.status === "changes_requested") { %>
+  <div class="alert alert--warning" role="alert">
+    <strong>Changes are required before this event can proceed.</strong>
+    Review the feedback below, edit your submission and resubmit it when ready.
+  </div>
+<% } %>
+
+<% if (submission.status === "rejected") { %>
+  <div class="alert alert--error" role="alert">
+    <strong>This submission was rejected.</strong>
+    <% if (submission.rejection_reason) { %>
+      <p style="margin-top: var(--space-2);"><%= submission.rejection_reason %></p>
+    <% } %>
+  </div>
+<% } %>
+
+<section class="card" style="margin-bottom: var(--space-4);">
+  <h2>Event information</h2>
+
+  <% if (submission.description) { %>
+    <div style="white-space: pre-wrap; margin-bottom: var(--space-4);"><%= submission.description %></div>
+  <% } %>
+
+  <dl class="detail-list">
+    <div>
+      <dt>Venue</dt>
+      <dd><%= submission.venue || "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>District</dt>
+      <dd><%= submission.district || "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>Starts</dt>
+      <dd><%= formatDate(submission.starts_at) %></dd>
+    </div>
+
+    <div>
+      <dt>Ends</dt>
+      <dd><%= formatDate(submission.ends_at) %></dd>
+    </div>
+
+    <div>
+      <dt>Registration deadline</dt>
+      <dd><%= formatDate(submission.registration_deadline) %></dd>
+    </div>
+
+    <div>
+      <dt>Time zone</dt>
+      <dd><%= submission.timezone || "Africa/Kampala" %></dd>
+    </div>
+
+    <div>
+      <dt>Capacity</dt>
+      <dd><%= submission.capacity ?? "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>Organiser type</dt>
+      <dd><%= submission.publisher_type || "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>Organiser</dt>
+      <dd><%= submission.publisher_name || "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>Contact phone</dt>
+      <dd><%= submission.contact_phone || "Not specified" %></dd>
+    </div>
+
+    <div>
+      <dt>Contact email</dt>
+      <dd><%= submission.contact_email || "Not specified" %></dd>
+    </div>
+  </dl>
+</section>
+
+<section class="card" style="margin-bottom: var(--space-4);">
+  <h2>Attachments (<%= documents.length %>)</h2>
+
+  <% if (documents.length === 0) { %>
+    <p style="color: var(--muted);">No attachments have been added.</p>
+  <% } else { %>
+    <% documents.forEach((document) => { %>
+      <article style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
+        <div>
+          <strong><%= document.original_filename %></strong>
+          <p style="margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm);">
+            <%= document.document_type === "poster" ? "Event poster" : "Supporting document" %>
+            · <%= (Number(document.file_size_bytes) / (1024 * 1024)).toFixed(2) %> MB
+          </p>
+        </div>
+
+        <% if (canEdit) { %>
+          <a
+            class="btn btn--ghost"
+            href="/dashboard/event-submissions/<%= submission.id %>/documents/<%= document.id %>/download"
+          >Download</a>
+        <% } %>
+      </article>
+    <% }) %>
+  <% } %>
+</section>
+
+<section class="card" style="margin-bottom: var(--space-4);">
+  <h2>Review history</h2>
+
+  <% if (history.length === 0) { %>
+    <p style="color: var(--muted);">No review activity has been recorded yet.</p>
+  <% } else { %>
+    <ol style="padding-left: var(--space-4);">
+      <% history.forEach((entry) => { %>
+        <li style="padding: 0 0 var(--space-4) var(--space-2);">
+          <strong><%= formatAction(entry.action) %></strong>
+          <p style="margin: var(--space-1) 0; color: var(--muted); font-size: var(--text-sm);">
+            <%= formatDate(entry.created_at) %>
+          </p>
+
+          <% if (entry.previous_status || entry.new_status) { %>
+            <p style="font-size: var(--text-sm);">
+              <%= entry.previous_status || "—" %>
+              →
+              <%= entry.new_status || "—" %>
+            </p>
+          <% } %>
+
+          <% if (entry.comments) { %>
+            <p style="white-space: pre-wrap; margin-top: var(--space-2);"><%= entry.comments %></p>
+          <% } %>
+        </li>
+      <% }) %>
+    </ol>
+  <% } %>
+</section>
+
+<section class="card">
+  <h2>Submission actions</h2>
+
+  <% if (canEdit) { %>
+    <div style="display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3);">
+      <a
+        href="/dashboard/event-submissions/<%= submission.id %>/edit"
+        class="btn btn--secondary"
+      >Edit submission</a>
+    </div>
+  <% } %>
+
+  <% if (submission.status === "draft") { %>
+    <form
+      method="post"
+      action="/dashboard/event-submissions/<%= submission.id %>/submit"
+      onsubmit="return confirm('Submit this event proposal for review?');"
+    >
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <button type="submit" class="btn btn--primary">
+        Submit for review
+      </button>
+    </form>
+  <% } %>
+
+  <% if (submission.status === "changes_requested") { %>
+    <form
+      method="post"
+      action="/dashboard/event-submissions/<%= submission.id %>/resubmit"
+      onsubmit="return confirm('Resubmit this event proposal for review?');"
+    >
+      <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+
+      <div class="field">
+        <label for="comments">Response to reviewer feedback (optional)</label>
+        <textarea
+          id="comments"
+          name="comments"
+          rows="4"
+          maxlength="3000"
+          placeholder="Briefly explain the changes you have made."
+        ></textarea>
+      </div>
+
+      <button type="submit" class="btn btn--primary">
+        Resubmit for review
+      </button>
+    </form>
+  <% } %>
+
+  <% if (!canEdit && !["draft", "changes_requested"].includes(submission.status)) { %>
+    <p style="color: var(--muted);">
+      No further editing or submission action is currently available.
+    </p>
+  <% } %>
+</section>

@@ -27,10 +27,29 @@ import {
   actionSubmitContribution,
 } from "../controllers/financeController.js";
 
+import {
+  showMyAttendanceEvents,
+  showMyEventAttendance,
+  actionMarkMyEventAttendance,
+} from "../controllers/eventAttendanceController.js";
+
 const router = Router();
 
 // Dashboard access is gated by login + membership approval.
 router.get("/dashboard", requireAuth, showDashboard);
+
+router.get("/dashboard/my-events", requireAuth, showMyAttendanceEvents);
+router.get(
+  "/dashboard/my-events/:eventId/attendance",
+  requireAuth,
+  showMyEventAttendance,
+);
+router.post(
+  "/dashboard/my-events/:eventId/attendance",
+  requireAuth,
+  csrfCheck,
+  actionMarkMyEventAttendance,
+);
 
 // Pending approval page
 router.get("/pending-approval", requireAuth, showPendingApproval);

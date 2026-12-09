@@ -212,7 +212,12 @@ function getExpenseRedirect(expense, actorRole = null) {
   return "/admin/finance";
 }
 
-export async function actionCreateExpense(req, res, next) {
+async function handleExpenseSubmission(
+  req,
+  res,
+  next,
+  { forcedRole = null, redirectPath = "/admin/finance" } = {},
+) {
   try {
     const { title, amount, category, description } = req.body;
 
@@ -229,38 +234,58 @@ export async function actionCreateExpense(req, res, next) {
       ),
     ];
 
-    if (activeLeadershipRoles.length === 0) {
-      req.flash(
-        "error",
-        "You do not hold an eligible active leadership position for submitting expense requests.",
-      );
-      return res.redirect("/admin/finance");
-    }
-
-    const requestedRole = req.body.submitted_role
-      ? normalizeExpenseControllerRole(req.body.submitted_role)
-      : null;
-
     let actorRole;
 
-    if (requestedRole) {
-      if (!activeLeadershipRoles.includes(requestedRole)) {
+    if (forcedRole) {
+      const hasRequiredAppointment = (
+        req.leadershipAppointments || []
+      ).some(
+        (appointment) =>
+          appointment?.category === "Executive Committee" &&
+          appointment?.office_title?.trim() === "Publicity",
+      );
+
+      if (forcedRole !== "publicity" || !hasRequiredAppointment) {
         req.flash(
           "error",
-          "You cannot submit an expense request on behalf of that office.",
+          "Only the active Executive Committee Publicity appointee can submit Publicity expenses.",
         );
-        return res.redirect("/admin/finance");
+        return res.redirect(redirectPath);
       }
 
-      actorRole = requestedRole;
-    } else if (activeLeadershipRoles.length === 1) {
-      actorRole = activeLeadershipRoles[0];
+      actorRole = forcedRole;
     } else {
-      req.flash(
-        "error",
-        "Select the leadership office submitting this expense request.",
-      );
-      return res.redirect("/admin/finance");
+      if (activeLeadershipRoles.length === 0) {
+        req.flash(
+          "error",
+          "You do not hold an eligible active leadership position for submitting expense requests.",
+        );
+        return res.redirect(redirectPath);
+      }
+
+      const requestedRole = req.body.submitted_role
+        ? normalizeExpenseControllerRole(req.body.submitted_role)
+        : null;
+
+      if (requestedRole) {
+        if (!activeLeadershipRoles.includes(requestedRole)) {
+          req.flash(
+            "error",
+            "You cannot submit an expense request on behalf of that office.",
+          );
+          return res.redirect(redirectPath);
+        }
+
+        actorRole = requestedRole;
+      } else if (activeLeadershipRoles.length === 1) {
+        actorRole = activeLeadershipRoles[0];
+      } else {
+        req.flash(
+          "error",
+          "Select the leadership office submitting this expense request.",
+        );
+        return res.redirect(redirectPath);
+      }
     }
 
     const expense = await createExpense({
@@ -295,12 +320,26 @@ export async function actionCreateExpense(req, res, next) {
       "Expense request submitted successfully. The required approval process has started.",
     );
 
+    if (forcedRole) {
+      return res.redirect(redirectPath);
+    }
+
     return res.redirect(getExpenseRedirect(expense, actorRole));
   } catch (err) {
     next(err);
   }
 }
 
+export async function actionCreateExpense(req, res, next) {
+  return handleExpenseSubmission(req, res, next);
+}
+
+export async function actionCreatePublicityExpense(req, res, next) {
+  return handleExpenseSubmission(req, res, next, {
+    forcedRole: "publicity",
+    redirectPath: "/admin/publicity/expenses",
+  });
+}
 export async function actionUpdateExpenseStatus(req, res, next) {
   try {
     const { id } = req.params;

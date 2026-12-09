@@ -1,0 +1,168 @@
+<div class="page-header" style="margin-bottom: var(--space-5);">
+  <div>
+    <div style="display: flex; align-items: center; gap: var(--space-3);">
+      <a href="/admin/publicity" class="btn btn--ghost">Back</a>
+      <h1 style="margin: 0;">Publicity Expense Requests</h1>
+    </div>
+    <p style="color: var(--muted); margin-top: var(--space-2);">
+      Submit and track expenditure requests for HOSA publicity activities.
+    </p>
+  </div>
+</div>
+
+<section class="card" style="margin-bottom: var(--space-5);">
+  <h2 style="margin-top: 0;">Submit an Expense Request</h2>
+
+  <p style="color: var(--muted);">
+    Requests submitted here are automatically recorded under the
+    Executive Committee Publicity office and sent through the existing
+    finance approval process.
+  </p>
+
+  <form method="post"
+        action="/admin/publicity/expenses"
+        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-3);">
+
+    <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+
+    <div class="field">
+      <label for="expense-title">Expense title</label>
+      <input
+        id="expense-title"
+        type="text"
+        name="title"
+        maxlength="150"
+        required
+        placeholder="e.g. Publicity campaign materials"
+      >
+    </div>
+
+    <div class="field">
+      <label for="expense-amount">Amount (UGX)</label>
+      <input
+        id="expense-amount"
+        type="number"
+        name="amount"
+        min="1"
+        step="0.01"
+        required
+        placeholder="e.g. 500000"
+      >
+    </div>
+
+    <div class="field">
+      <label for="expense-category">Category</label>
+      <select id="expense-category" name="category" required>
+        <option value="Administration">Administration</option>
+        <option value="Events">Events</option>
+        <option value="Projects">Projects</option>
+        <option value="Other">Other</option>
+      </select>
+    </div>
+
+    <div class="field" style="grid-column: 1 / -1;">
+      <label for="expense-description">Description and justification</label>
+      <textarea
+        id="expense-description"
+        name="description"
+        maxlength="2000"
+        rows="4"
+        placeholder="Explain the purpose of this expenditure."
+      ></textarea>
+    </div>
+
+    <div style="grid-column: 1 / -1;">
+      <button type="submit" class="btn btn--primary">
+        Submit Expense Request
+      </button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 style="margin-top: 0;">Submitted Requests and Approval Progress</h2>
+
+  <% if (!expenses || expenses.length === 0) { %>
+    <p style="color: var(--muted);">
+      No Publicity expense requests have been submitted yet.
+    </p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Expense</th>
+            <th>Amount</th>
+            <th>Status</th>
+            <th>Approval Stage</th>
+            <th>Submitted By</th>
+            <th>Date Submitted</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <% expenses.forEach((expense) => { %>
+            <tr>
+              <td>
+                <strong><%= expense.title %></strong>
+                <br>
+                <span style="font-size: var(--text-xs); color: var(--muted);">
+                  <%= expense.category || "Other" %>
+                </span>
+              </td>
+
+              <td>
+                <strong>
+                  <%= expense.currency || "UGX" %>
+                  <%= Number(expense.amount).toLocaleString("en-UG") %>
+                </strong>
+              </td>
+
+              <td>
+                <span class="badge">
+                  <%= expense.status || "Pending" %>
+                </span>
+              </td>
+
+              <td>
+                <%= expense.approval_stage || "Pending" %>
+              </td>
+
+              <td>
+                <%= [expense.requester_first_name, expense.requester_last_name]
+                  .filter(Boolean).join(" ") || "HOSA member" %>
+              </td>
+
+              <td>
+                <%= expense.created_at
+                  ? new Date(expense.created_at).toLocaleDateString("en-GB")
+                  : "—" %>
+              </td>
+
+              <td>
+                <a
+                  href="/admin/publicity/expenses/<%= expense.id %>"
+                  class="btn btn--ghost btn--sm"
+                >
+                  View Details
+                </a>
+              </td>
+            </tr>
+
+            <% if (expense.rejection_reason) { %>
+              <tr>
+                <td colspan="7">
+                  <strong style="color: var(--danger);">
+                    Rejection reason:
+                  </strong>
+                  <%= expense.rejection_reason %>
+                </td>
+              </tr>
+            <% } %>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>

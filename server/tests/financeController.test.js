@@ -79,6 +79,8 @@ vi.mock("../src/services/contributionProofFileService.js", () => ({
 
 import {
   actionSubmitContribution,
+
+  actionCreatePublicityExpense,
   showMyContributionProof,
   showFinanceContributionProof,
   showFinanceDashboard,
@@ -517,6 +519,171 @@ describe("Finance Controller - Dashboard Access", () => {
   });
 });
 
+describe("Finance Controller - Publicity Expense Submission", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("forces the Publicity role even when the submitted role is forged", async () => {
+    const expense = {
+      id: "publicity-expense-id",
+      approval_stage: "treasurer",
+    };
+
+    mocks.createExpense.mockResolvedValue(expense);
+
+    const req = {
+      user: { id: "publicity-member-id" },
+      leadershipRoles: ["Publicity"],
+      leadershipAppointments: [
+        {
+          office_title: "Publicity",
+          category: "Executive Committee",
+        },
+      ],
+      body: {
+        title: "Publicity Campaign",
+        amount: "150000",
+        category: "Events",
+        description: "Publicity campaign materials",
+        submitted_role: "treasurer",
+      },
+      flash: vi.fn(),
+    };
+
+    const res = {
+      redirect: vi.fn(),
+    };
+
+    const next = vi.fn();
+
+    await actionCreatePublicityExpense(req, res, next);
+
+    expect(mocks.createExpense).toHaveBeenCalledWith({
+      title: "Publicity Campaign",
+      amount: "150000",
+      category: "Events",
+      description: "Publicity campaign materials",
+      requestedBy: "publicity-member-id",
+      actorRole: "publicity",
+      submittedOffice: "Publicity",
+    });
+
+    expect(mocks.notifyExpenseApprovalRequired).toHaveBeenCalledWith({
+      expense,
+      stage: "treasurer",
+    });
+
+    expect(mocks.auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        req,
+        action: "finance.expense_submitted",
+        targetType: "expense",
+        targetId: "publicity-expense-id",
+        metadata: expect.objectContaining({
+          submittedRole: "publicity",
+          submittedOffice: "Publicity",
+          approvalStage: "treasurer",
+        }),
+      }),
+    );
+
+    expect(req.flash).toHaveBeenCalledWith(
+      "success",
+      expect.stringContaining("submitted successfully"),
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      "/admin/publicity/expenses",
+    );
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rejects Chairperson without a separate Publicity appointment", async () => {
+    const req = {
+      user: { id: "chairperson-id" },
+      leadershipRoles: ["Chairperson"],
+      leadershipAppointments: [
+        {
+          office_title: "Chairperson",
+          category: "Executive Committee",
+        },
+      ],
+      body: {
+        title: "Restricted Expense",
+        amount: "50000",
+        category: "Events",
+        description: "Should not be submitted",
+      },
+      flash: vi.fn(),
+    };
+
+    const res = {
+      redirect: vi.fn(),
+    };
+
+    const next = vi.fn();
+
+    await actionCreatePublicityExpense(req, res, next);
+
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining(
+        "Only the active Executive Committee Publicity appointee",
+      ),
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      "/admin/publicity/expenses",
+    );
+
+    expect(mocks.createExpense).not.toHaveBeenCalled();
+    expect(mocks.notifyExpenseApprovalRequired).not.toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rejects Super Admin without a separate Publicity appointment", async () => {
+    const req = {
+      user: { id: "super-admin-id" },
+      userRoles: ["super_admin"],
+      leadershipRoles: [],
+      leadershipAppointments: [],
+      body: {
+        title: "Restricted Expense",
+        amount: "50000",
+        category: "Events",
+        description: "Should not be submitted",
+      },
+      flash: vi.fn(),
+    };
+
+    const res = {
+      redirect: vi.fn(),
+    };
+
+    const next = vi.fn();
+
+    await actionCreatePublicityExpense(req, res, next);
+
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining(
+        "Only the active Executive Committee Publicity appointee",
+      ),
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      "/admin/publicity/expenses",
+    );
+
+    expect(mocks.createExpense).not.toHaveBeenCalled();
+    expect(mocks.notifyExpenseApprovalRequired).not.toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+});
 describe("Finance Controller - Expense Payment Authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks();

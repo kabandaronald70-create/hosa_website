@@ -1,4 +1,4 @@
-import { query } from "../config/db.js";
+﻿import { query } from "../config/db.js";
 import {
   getAdminCounts,
   getRecentAudits,
@@ -46,8 +46,7 @@ import {
 
 import { redactMetadata, toCsvCell } from "../services/auditRedact.js";
 import { auditLog } from "../services/auditService.js";
-import { AUDIT_ACTIONS } from "../services/auditActions.js";
-
+import { AUDIT_ACTIONS, getEventStatusAuditAction } from "../services/auditActions.js";
 import {
   eventSchema,
   flattenZodError as flattenEventError,
@@ -651,12 +650,7 @@ export async function actionSetEventStatus(req, res, next) {
 
     const updated = await setEventStatus(id, nextStatus);
 
-    const actionKey =
-      nextStatus === "published"
-        ? AUDIT_ACTIONS.EVENT_PUBLISH
-        : nextStatus === "cancelled"
-          ? AUDIT_ACTIONS.EVENT_CANCEL
-          : AUDIT_ACTIONS.EVENT_ARCHIVE;
+    const actionKey = getEventStatusAuditAction(event.status, nextStatus);
 
     await auditLog({
       req,

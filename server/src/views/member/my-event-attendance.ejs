@@ -1,0 +1,75 @@
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-5);">
+  <div>
+    <h1 style="margin:0;">Manage Event Attendance</h1>
+    <p style="color:var(--muted);margin:var(--space-1) 0 0;"><%= event.title %></p>
+  </div>
+  <a href="/dashboard/my-events" class="btn btn--ghost">Back to My Events</a>
+</div>
+
+<div class="card" style="margin-bottom:var(--space-5);">
+  <p><strong>Date:</strong> <%= new Date(event.starts_at).toLocaleString("en-UG", { timeZone: event.timezone || "Africa/Kampala" }) %></p>
+  <p><strong>Venue:</strong> <%= event.venue || "Not specified" %></p>
+</div>
+
+<h2>Attendance Summary</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--space-3);margin-bottom:var(--space-5);">
+  <div class="card"><p style="color:var(--muted);margin:0;">Going</p><strong style="font-size:var(--text-2xl);"><%= summary.going %></strong></div>
+  <div class="card"><p style="color:var(--muted);margin:0;">Present</p><strong style="font-size:var(--text-2xl);"><%= summary.present %></strong></div>
+  <div class="card"><p style="color:var(--muted);margin:0;">Absent</p><strong style="font-size:var(--text-2xl);"><%= summary.absent %></strong></div>
+  <div class="card"><p style="color:var(--muted);margin:0;">Late</p><strong style="font-size:var(--text-2xl);"><%= summary.late %></strong></div>
+  <div class="card"><p style="color:var(--muted);margin:0;">Not marked</p><strong style="font-size:var(--text-2xl);"><%= summary.notMarked %></strong></div>
+</div>
+
+<section class="card">
+  <h2 style="margin-top:0;">Registered Attendees</h2>
+  <p style="color:var(--muted);">You can manage attendance only for this event. Only members registered as Going are included.</p>
+
+  <% if (!attendees || attendees.length === 0) { %>
+    <div class="empty-state">
+      <h3>No registered attendees yet</h3>
+      <p>Members with a Going registration will appear here.</p>
+    </div>
+  <% } else { %>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;">
+        <thead>
+          <tr>
+            <th style="text-align:left;padding:var(--space-3);">Member</th>
+            <th style="text-align:left;padding:var(--space-3);">RSVP</th>
+            <th style="text-align:left;padding:var(--space-3);">Attendance</th>
+            <th style="text-align:left;padding:var(--space-3);">Last marked by</th>
+            <th style="text-align:left;padding:var(--space-3);">Update</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% attendees.forEach((attendee) => { %>
+            <tr>
+              <td style="padding:var(--space-3);"><strong><%= attendee.member_name %></strong></td>
+              <td style="padding:var(--space-3);"><%= attendee.rsvp_status %></td>
+              <td style="padding:var(--space-3);"><%= attendee.attendance_status || "Not marked" %></td>
+              <td style="padding:var(--space-3);">
+                <%= attendee.marked_by_name || "—" %>
+                <% if (attendee.marked_at) { %>
+                  <br><small style="color:var(--muted);"><%= new Date(attendee.marked_at).toLocaleString("en-UG", { timeZone: event.timezone || "Africa/Kampala" }) %></small>
+                <% } %>
+              </td>
+              <td style="padding:var(--space-3);">
+                <form method="POST" action="/dashboard/my-events/<%= event.id %>/attendance" style="display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center;">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="attendeeUserId" value="<%= attendee.user_id %>">
+                  <select name="status" required aria-label="Attendance status for <%= attendee.member_name %>">
+                    <option value="not_marked" <%= !attendee.attendance_status ? "selected" : "" %>>Not marked</option>
+                    <option value="present" <%= attendee.attendance_status === "present" ? "selected" : "" %>>Present</option>
+                    <option value="absent" <%= attendee.attendance_status === "absent" ? "selected" : "" %>>Absent</option>
+                    <option value="late" <%= attendee.attendance_status === "late" ? "selected" : "" %>>Late</option>
+                  </select>
+                  <button type="submit" class="btn btn--primary">Save</button>
+                </form>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>

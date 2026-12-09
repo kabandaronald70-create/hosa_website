@@ -1,3 +1,4 @@
+import { listPublicityActivity } from "../src/models/adminModel.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
@@ -20,6 +21,9 @@ import {
   listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries,
   listExpenseApprovalHistoryForUser,
+  listPublicityExpenses,
+  getPublicityExpenseById,
+  listPublicityExpenseApprovalHistory,
   updateRegionalExpenseRequest,
   deleteRegionalExpenseRequest,
 } from "../src/models/financeModel.js";
@@ -907,6 +911,133 @@ describe("Expense read queries and privacy", () => {
   });
 });
 
+describe("Publicity expense read queries", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists only expenses submitted by the Publicity office", async () => {
+    const expenses = [
+      {
+        id: "publicity-expense-id",
+        title: "Publicity campaign materials",
+        submitted_role: "publicity",
+        status: "pending",
+      },
+    ];
+
+    db.query.mockResolvedValueOnce({ rows: expenses });
+
+    await expect(
+      listPublicityExpenses({ limit: 30 }),
+    ).resolves.toEqual(expenses);
+
+    const [sql, params] = db.query.mock.calls[0];
+    const normalizedSql = sql.toLowerCase();
+
+    expect(normalizedSql).toContain("e.submitted_role = 'publicity'");
+    expect(normalizedSql).toContain("e.rejection_reason");
+    expect(normalizedSql).toContain("member_profiles");
+    expect(normalizedSql).toContain("requester_first_name");
+    expect(normalizedSql).toContain("requester_last_name");
+
+    expect(normalizedSql).not.toContain("requester_email");
+    expect(normalizedSql).not.toContain("payment_proof");
+    expect(normalizedSql).not.toContain("chairperson_email");
+
+    expect(params).toEqual([30]);
+  });
+
+  it("caps Publicity expense listings at 100", async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    await listPublicityExpenses({ limit: 5000 });
+
+    expect(db.query.mock.calls[0][1]).toEqual([100]);
+  });
+
+  it("retrieves an individual expense only from the Publicity office", async () => {
+    const expense = {
+      id: "publicity-expense-id",
+      title: "Publicity campaign materials",
+      submitted_role: "publicity",
+    };
+
+    db.query.mockResolvedValueOnce({ rows: [expense] });
+
+    await expect(
+      getPublicityExpenseById("publicity-expense-id"),
+    ).resolves.toEqual(expense);
+
+    const [sql, params] = db.query.mock.calls[0];
+    const normalizedSql = sql.toLowerCase();
+
+    expect(normalizedSql).toContain("e.id = $1");
+    expect(normalizedSql).toContain("e.submitted_role = 'publicity'");
+    expect(normalizedSql).toContain("member_profiles");
+    expect(normalizedSql).not.toContain("requester_email");
+    expect(normalizedSql).not.toContain("payment_proof_path");
+    expect(normalizedSql).not.toContain("chairperson_email");
+    expect(params).toEqual(["publicity-expense-id"]);
+  });
+
+  it("returns null when an expense does not belong to Publicity", async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      getPublicityExpenseById("another-office-expense-id"),
+    ).resolves.toBeNull();
+
+    expect(db.query.mock.calls[0][0]).toContain(
+      "e.submitted_role = 'publicity'",
+    );
+  });
+
+  it("does not query an individual expense without an ID", async () => {
+    await expect(getPublicityExpenseById()).resolves.toBeNull();
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+  it("returns no Publicity approval history without an expense ID", async () => {
+    await expect(
+      listPublicityExpenseApprovalHistory({}),
+    ).resolves.toEqual([]);
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  it("restricts approval history to Publicity expenses and excludes internal comments", async () => {
+    const history = [
+      {
+        id: "history-id",
+        expense_id: "publicity-expense-id",
+        actor_role: "treasurer",
+        action: "treasurer_approved",
+      },
+    ];
+
+    db.query.mockResolvedValueOnce({ rows: history });
+
+    await expect(
+      listPublicityExpenseApprovalHistory({
+        expenseId: "publicity-expense-id",
+      }),
+    ).resolves.toEqual(history);
+
+    const [sql, params] = db.query.mock.calls[0];
+    const normalizedSql = sql.toLowerCase();
+
+    expect(normalizedSql).toContain("inner join expenses");
+    expect(normalizedSql).toContain("e.submitted_role = 'publicity'");
+    expect(normalizedSql).toContain("h.expense_id = $1");
+    expect(normalizedSql).toContain("actor_first_name");
+    expect(normalizedSql).toContain("actor_last_name");
+
+    expect(normalizedSql).not.toContain("h.comments");
+
+    expect(params).toEqual(["publicity-expense-id"]);
+  });
+});
 describe("Regional Outreach expense request management", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1095,5 +1226,132 @@ describe("Regional Outreach expense request management", () => {
     ).rejects.toThrow("Audit database failure");
 
     expect(client.query).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Publicity activity model", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    db.query
+      .mockResolvedValueOnce({
+        rows: [{ total: 12 }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 10,
+            action: "campaign.create",
+            target_type: "campaign",
+            target_id: "campaign-10",
+            target_title: "Annual Membership Campaign",
+            actor_name: "Ronald Kabanda",
+            occurred_at: "2026-11-30T09:00:00.000Z",
+          },
+        ],
+      });
+  });
+
+  it("returns publicity activity with pagination metadata", async () => {
+    const result = await listPublicityActivity();
+
+    expect(result).toEqual({
+      rows: [
+        expect.objectContaining({
+          action: "campaign.create",
+          actor_name: "Ronald Kabanda",
+        }),
+      ],
+      total: 12,
+      page: 1,
+      limit: 25,
+      pages: 1,
+    });
+  });
+
+  it("uses a fixed publicity-only action allowlist", async () => {
+    await listPublicityActivity();
+
+    const countSql = db.query.mock.calls[0][0];
+    const activitySql = db.query.mock.calls[1][0];
+
+    expect(countSql).toContain("action = ANY($1::text[])");
+    expect(activitySql).toContain("action = ANY($1::text[])");
+
+    const allowedActions = db.query.mock.calls[0][1][0];
+
+    expect(allowedActions).toEqual(
+      expect.arrayContaining([
+        "event.create",
+        "event.update",
+        "event.publish",
+        "announcement.create",
+        "announcement.delete",
+        "campaign.create",
+        "campaign.update",
+        "campaign.delete",
+        "campaign.business_add",
+        "campaign.business_remove",
+      ]),
+    );
+
+    expect(allowedActions.some((action) => action.startsWith("finance.")))
+      .toBe(false);
+
+    expect(allowedActions).not.toContain("member.verify");
+    expect(allowedActions).not.toContain("project.create");
+  });
+
+  it("returns only safe actor and activity display fields", async () => {
+    await listPublicityActivity();
+
+    const activitySql = db.query.mock.calls[1][0];
+
+    expect(activitySql).toContain("mp.display_name");
+    expect(activitySql).toContain("mp.first_name");
+    expect(activitySql).toContain("mp.last_name");
+    expect(activitySql).toContain("a.metadata->>'title'");
+
+    expect(activitySql).not.toContain("a.actor_email");
+    expect(activitySql).not.toContain("a.ip_address");
+    expect(activitySql).not.toContain("a.user_agent");
+    expect(activitySql).not.toContain("a.metadata,");
+  });
+
+  it("clamps invalid pagination and enforces a maximum page size", async () => {
+    await listPublicityActivity({
+      page: -5,
+      limit: 500,
+    });
+
+    const activityCall = db.query.mock.calls[1];
+
+    expect(activityCall[1][1]).toBe(100);
+    expect(activityCall[1][2]).toBe(0);
+  });
+
+  it("calculates the requested page offset", async () => {
+    await listPublicityActivity({
+      page: 3,
+      limit: 10,
+    });
+
+    const activityCall = db.query.mock.calls[1];
+
+    expect(activityCall[1][1]).toBe(10);
+    expect(activityCall[1][2]).toBe(20);
+  });
+
+  it("returns at least one page when there are no records", async () => {
+    db.query
+      .mockReset()
+      .mockResolvedValueOnce({ rows: [{ total: 0 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const result = await listPublicityActivity();
+
+    expect(result.total).toBe(0);
+    expect(result.pages).toBe(1);
+    expect(result.rows).toEqual([]);
   });
 });

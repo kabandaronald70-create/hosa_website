@@ -1,0 +1,107 @@
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-5);">
+  <div>
+    <h1 style="margin: 0;">Event Submission Reviews</h1>
+    <p style="color: var(--muted); margin: var(--space-1) 0 0;">
+      Review and make decisions on events submitted by HOSA members.
+    </p>
+  </div>
+  <a href="/admin/publicity" class="btn btn--secondary">Back to Publicity</a>
+</div>
+
+<div class="card" style="margin-bottom: var(--space-5);">
+  <h2 style="margin-top: 0; font-size: var(--text-lg);">Reviewer permissions</h2>
+  <p>
+    Publicity, the Chairperson and Super Admin have equal authority to review
+    event submissions. Any eligible reviewer may independently start a review,
+    request changes, approve and publish, or reject a submission.
+  </p>
+  <p style="margin-bottom: 0;">
+    Starting a review does not reserve or assign the submission. Other
+    authorised reviewers retain access and may also take action. A submission
+    cannot be reviewed by its own submitter.
+  </p>
+</div>
+
+<% if (!submissions || submissions.length === 0) { %>
+  <div class="card empty-state">
+    <h2>No event submissions awaiting review</h2>
+    <p>New submissions and eligible resubmissions will appear here.</p>
+  </div>
+<% } else { %>
+  <div style="display: flex; flex-direction: column; gap: var(--space-3);">
+    <% submissions.forEach((submission) => { %>
+      <article class="card">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3);">
+          <div style="flex: 1; min-width: 220px;">
+            <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-2);">
+              <a href="/admin/event-submissions/<%= submission.id %>">
+                <%= submission.title %>
+              </a>
+            </h2>
+
+            <p style="color: var(--muted); font-size: var(--text-sm); margin: 0 0 var(--space-2);">
+              Submitted by <%= submission.submitter_email || "HOSA member" %>
+            </p>
+
+            <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;">
+              <span class="badge <%= submission.status === 'resubmitted' ? 'badge--warning' : 'badge--secondary' %>">
+                <%= submission.status.replaceAll("_", " ") %>
+              </span>
+              <% if (submission.publisher_type) { %>
+                <span class="badge badge--secondary">
+                  <%= submission.publisher_type.replaceAll("_", " ") %>
+                </span>
+              <% } %>
+            </div>
+          </div>
+
+          <a href="/admin/event-submissions/<%= submission.id %>" class="btn btn--primary">
+            Review submission
+          </a>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin-top: var(--space-4);">
+          <div>
+            <strong style="font-size: var(--text-xs); color: var(--muted);">Venue</strong>
+            <p style="margin: var(--space-1) 0 0;"><%= submission.venue || "Not specified" %></p>
+          </div>
+
+          <div>
+            <strong style="font-size: var(--text-xs); color: var(--muted);">District</strong>
+            <p style="margin: var(--space-1) 0 0;"><%= submission.district || "Not specified" %></p>
+          </div>
+
+          <div>
+            <strong style="font-size: var(--text-xs); color: var(--muted);">Event starts</strong>
+            <p style="margin: var(--space-1) 0 0;">
+              <%= submission.starts_at ? new Date(submission.starts_at).toLocaleString("en-GB", { timeZone: submission.timezone || "Africa/Kampala" }) : "Not specified" %>
+            </p>
+          </div>
+
+          <div>
+            <strong style="font-size: var(--text-xs); color: var(--muted);">Submitted</strong>
+            <p style="margin: var(--space-1) 0 0;">
+              <%= submission.submitted_at ? new Date(submission.submitted_at).toLocaleString("en-GB", { timeZone: "Africa/Kampala" }) : "Not recorded" %>
+            </p>
+          </div>
+
+          <% if (submission.publisher_name) { %>
+            <div>
+              <strong style="font-size: var(--text-xs); color: var(--muted);">Publisher</strong>
+              <p style="margin: var(--space-1) 0 0;"><%= submission.publisher_name %></p>
+            </div>
+          <% } %>
+
+          <% if (submission.ends_at) { %>
+            <div>
+              <strong style="font-size: var(--text-xs); color: var(--muted);">Event ends</strong>
+              <p style="margin: var(--space-1) 0 0;">
+                <%= new Date(submission.ends_at).toLocaleString("en-GB", { timeZone: submission.timezone || "Africa/Kampala" }) %>
+              </p>
+            </div>
+          <% } %>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+<% } %>

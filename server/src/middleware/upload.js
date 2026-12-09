@@ -77,3 +77,83 @@ export const uploadContributionProof = multer({
     cb(null, true);
   },
 }).single("payment_proof");
+
+// --- Member Event Submission Files ---
+// Files stay in memory and are uploaded directly to private Supabase Storage.
+// Actual file contents must be verified by eventSubmissionFileService.
+export const MAX_EVENT_POSTER_BYTES = 2 * 1024 * 1024;
+export const MAX_EVENT_SUPPORTING_DOCUMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_EVENT_SUPPORTING_DOCUMENTS = 3;
+
+const EVENT_UPLOAD_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
+
+const eventSubmissionUpload = multer({
+  storage,
+  limits: {
+    fileSize: MAX_EVENT_SUPPORTING_DOCUMENT_BYTES,
+    files: 4,
+    fields: 30,
+    parts: 34,
+  },
+  fileFilter(req, file, cb) {
+    if (!EVENT_UPLOAD_MIMES.has(file.mimetype)) {
+      const err = new Error(
+        "Event files must be JPEG, PNG, WebP, PDF, DOC, or DOCX.",
+      );
+      err.status = 400;
+      err.code = "INVALID_FILE_TYPE";
+      return cb(err);
+    }
+
+    cb(null, true);
+  },
+});
+
+export const uploadEventSubmissionFiles = eventSubmissionUpload.fields([
+  { name: "poster", maxCount: 1 },
+  { name: "supporting_documents", maxCount: MAX_EVENT_SUPPORTING_DOCUMENTS },
+]);
+
+export function validateEventSubmissionFileSizes(req, res, next) {
+  const poster = req.files?.poster?.[0];
+
+  if (poster && poster.size > MAX_EVENT_POSTER_BYTES) {
+    const err = new Error("Event posters must be 2 MB or smaller.");
+    err.status = 413;
+    err.code = "POSTER_TOO_LARGE";
+    return next(err);
+  }
+
+  const documents = req.files?.supporting_documents || [];
+
+  if (documents.length > MAX_EVENT_SUPPORTING_DOCUMENTS) {
+    const err = new Error(
+      "A submission may include no more than three supporting documents.",
+    );
+    err.status = 400;
+    err.code = "TOO_MANY_SUPPORTING_DOCUMENTS";
+    return next(err);
+  }
+
+  if (
+    documents.some(
+      (file) => file.size > MAX_EVENT_SUPPORTING_DOCUMENT_BYTES,
+    )
+  ) {
+    const err = new Error(
+      "Each supporting document must be 5 MB or smaller.",
+    );
+    err.status = 413;
+    err.code = "DOCUMENT_TOO_LARGE";
+    return next(err);
+  }
+
+  return next();
+}

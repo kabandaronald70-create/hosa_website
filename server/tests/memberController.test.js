@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getFinancialSummary: vi.fn(),
   listPublicExpenseSummaries: vi.fn(),
   listPublicCompletedExpenseSummaries: vi.fn(),
+  listMySavedEnriched: vi.fn(),
 }));
 
 vi.mock("../src/config/db.js", () => ({
@@ -33,6 +34,10 @@ vi.mock("../src/models/financeModel.js", () => ({
   listPublicExpenseSummaries: mocks.listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries:
     mocks.listPublicCompletedExpenseSummaries,
+}));
+
+vi.mock("../src/models/savedItemModel.js", () => ({
+  listMySavedEnriched: mocks.listMySavedEnriched,
 }));
 
 import { showDashboard } from "../src/controllers/memberController.js";
@@ -83,6 +88,11 @@ describe("Member dashboard", () => {
       },
     ]);
 
+    mocks.listMySavedEnriched.mockResolvedValue({
+      events: [],
+      stories: [],
+      opportunities: [],
+    });
     mocks.listPublicCompletedExpenseSummaries.mockResolvedValue([
       {
         id: "completed-expense-id",

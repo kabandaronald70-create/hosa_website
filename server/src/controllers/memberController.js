@@ -10,6 +10,7 @@ import {
   listPublicExpenseSummaries,
   listPublicCompletedExpenseSummaries,
 } from "../models/financeModel.js";
+import { listMySavedEnriched } from "../models/savedItemModel.js";
 
 export async function showDashboard(req, res, next) {
   try {
@@ -20,6 +21,7 @@ export async function showDashboard(req, res, next) {
       finance,
       publicExpenses,
       completedExpenses,
+      saved,
     ] = await Promise.all([
       getProfileByUserId(req.user.id),
       listMyUpcomingRsvps(req.user.id, 5),
@@ -27,6 +29,7 @@ export async function showDashboard(req, res, next) {
       getFinancialSummary(),
       listPublicExpenseSummaries({ limit: 100 }),
       listPublicCompletedExpenseSummaries({ limit: 100 }),
+      listMySavedEnriched(req.user.id),
     ]);
 
     const completion = profileCompletion(profile);
@@ -44,6 +47,7 @@ export async function showDashboard(req, res, next) {
       finance,
       publicExpenses,
       completedExpenses,
+      savedEvents: saved.events,
       layout: "layouts/app",
     });
   } catch (err) {

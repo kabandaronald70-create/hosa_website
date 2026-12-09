@@ -14,11 +14,13 @@
     "import:json": "node db/import-json.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.js",
+    "reminders:send": "node scripts/send-event-reminders.js",
     "kill": "powershell -Command \"Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
     "argon2": "^0.45.1",
+    "cfb": "^1.2.2",
     "compression": "^1.7.5",
     "connect-pg-simple": "^10.0.0",
     "cookie-parser": "^1.4.7",
@@ -34,6 +36,8 @@
     "pg": "^8.13.1",
     "pino": "^9.5.0",
     "pino-http": "^10.3.0",
+    "saxes": "^6.0.0",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

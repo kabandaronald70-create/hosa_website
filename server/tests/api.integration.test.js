@@ -146,7 +146,7 @@ describe("Member registration integration", () => {
       email: `hosa.additional.${timestamp}@example.test`,
       phone: "+256700000002",
       country_code: "UG",
-      district: "Kasanda",
+      district: "Kassanda",
       region: "Central",
 
       employment_status: "employed",
@@ -239,7 +239,7 @@ describe("Member registration integration", () => {
       email: testEmail,
       phone: "+256700000001",
       country_code: "UG",
-      district: "Kasanda",
+      district: "Kampala",
       region: "Central",
 
       employment_status: "employed",

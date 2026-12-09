@@ -6,8 +6,13 @@ import {
 } from "../models/directoryModel.js";
 
 import { UGANDA_DISTRICTS } from "../constants/registrationOptions.js";
-import { listPublishedEvents, getEventBySlug } from "../models/eventModel.js";
+import {
+  listPublishedEvents,
+  getEventBySlug,
+  listPublishedEventSupportingDocuments,
+} from "../models/eventModel.js";
 import { listPublishedStories } from "../models/storyModel.js";
+import { createEventSubmissionSignedUrl } from "../services/eventSubmissionFileService.js";
 import { listApprovedOpportunities } from "../models/opportunityModel.js";
 import { query } from "../config/db.js";
 import {
@@ -104,7 +109,7 @@ export async function showDirectory(req, res, next) {
     }));
 
     res.render("public/directory", {
-      title: "Directory — HOSA",
+      title: "Directory â€” HOSA",
       layout: "layouts/public",
       directoryPage: true,
       members: sanitizedMembers,
@@ -167,7 +172,7 @@ export async function showMemberDetail(req, res, next) {
     );
 
     return res.render("public/member-detail", {
-      title: `${fullName} — HOSA`,
+      title: `${fullName} â€” HOSA`,
       layout: "layouts/public",
       memberDetailPage: true,
       member: sanitizedMember,
@@ -194,13 +199,28 @@ export async function showEvents(req, res, next) {
         : 1;
     const result = await listPublishedEvents({
       page,
-      limit: 20,
+      limit: 6,
       from: new Date(),
     });
+    const events = await Promise.all(
+      result.rows.map(async ({ poster_storage_path, ...event }) => {
+        let poster_url = null;
+
+        if (poster_storage_path) {
+          try {
+            poster_url = await createEventSubmissionSignedUrl(poster_storage_path);
+          } catch (error) {
+            console.error("Unable to generate event poster URL:", error);
+          }
+        }
+
+        return { ...event, poster_url };
+      }),
+    );
     res.render("public/events", {
-      title: "Events — HOSA",
+      title: "Events â€” HOSA",
       layout: "layouts/public",
-      events: result.rows,
+      events,
       pagination: result,
     });
   } catch (err) {
@@ -211,16 +231,41 @@ export async function showEvents(req, res, next) {
 export async function showEventDetail(req, res, next) {
   try {
     const event = await getEventBySlug(req.params.slug);
+
     if (!event) {
       return res.status(404).render("public/404", {
         title: "Event not found",
         layout: "layouts/public",
       });
     }
+
+    const { poster_storage_path, ...publicEvent } = event;
+    let poster_url = null;
+
+    if (poster_storage_path) {
+      try {
+        poster_url = await createEventSubmissionSignedUrl(poster_storage_path);
+      } catch (error) {
+        console.error("Unable to generate event poster URL:", error);
+      }
+    }
+
+    const eventForView = { ...publicEvent, poster_url };
+
+    const canViewEventDocuments =
+      req.user?.status === "active" &&
+      req.user?.membership_approved_at != null;
+
+    const eventDocuments = canViewEventDocuments
+      ? await listPublishedEventSupportingDocuments(event.slug)
+      : [];
+
     res.render("public/event-detail", {
-      title: `${event.title} — HOSA`,
+      title: `${event.title} â€” HOSA`,
       layout: "layouts/public",
-      event,
+      event: eventForView,
+      eventDocuments,
+      canViewEventDocuments,
     });
   } catch (err) {
     next(err);
@@ -242,7 +287,7 @@ export async function showStories(req, res, next) {
         : 1;
     const result = await listPublishedStories({ page, limit: 20 });
     res.render("public/stories", {
-      title: "Alumni Stories — HOSA",
+      title: "Alumni Stories â€” HOSA",
       layout: "layouts/public",
       stories: result.rows,
       pagination: result,
@@ -263,7 +308,7 @@ export async function showStoryDetail(req, res, next) {
       });
     }
     res.render("public/story-detail", {
-      title: `${story.title} — HOSA`,
+      title: `${story.title} â€” HOSA`,
       layout: "layouts/public",
       story,
     });
@@ -293,7 +338,7 @@ export async function showJobs(req, res, next) {
       limit: 24,
     });
     res.render("public/jobs", {
-      title: "Jobs & Internships — HOSA",
+      title: "Jobs & Internships â€” HOSA",
       layout: "layouts/public",
       opportunities: result.rows,
       pagination: result,
@@ -330,7 +375,7 @@ export async function showArchive(req, res, next) {
     });
 
     res.render("public/archive", {
-      title: "Archive — HOSA",
+      title: "Archive â€” HOSA",
       layout: "layouts/public",
       pastEvents: eventsResult.rows,
       stories: storiesResult.rows,

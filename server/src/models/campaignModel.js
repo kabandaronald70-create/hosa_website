@@ -64,20 +64,29 @@ export async function updateCampaign(
 }
 
 export async function deleteCampaign(id) {
-  await query(`DELETE FROM campaigns WHERE id = $1`, [id]);
+  const { rows } = await query(
+    `DELETE FROM campaigns WHERE id = $1 RETURNING id, title`,
+    [id],
+  );
+  return rows[0] || null;
 }
 
 export async function addBusinessToCampaign(campaignId, businessId) {
-  await query(
-    `INSERT INTO campaign_businesses (campaign_id, business_id) 
-     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+  const { rows } = await query(
+    `INSERT INTO campaign_businesses (campaign_id, business_id)
+     VALUES ($1, $2) ON CONFLICT DO NOTHING
+     RETURNING campaign_id, business_id`,
     [campaignId, businessId],
   );
+  return rows[0] || null;
 }
 
 export async function removeBusinessFromCampaign(campaignId, businessId) {
-  await query(
-    `DELETE FROM campaign_businesses WHERE campaign_id = $1 AND business_id = $2`,
+  const { rows } = await query(
+    `DELETE FROM campaign_businesses
+     WHERE campaign_id = $1 AND business_id = $2
+     RETURNING campaign_id, business_id`,
     [campaignId, businessId],
   );
+  return rows[0] || null;
 }

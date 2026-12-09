@@ -1,0 +1,85 @@
+<div class="page-header" style="margin-bottom: var(--space-5);">
+  <div>
+    <h1>Publicity Dashboard</h1>
+    <p style="color: var(--muted); margin-top: var(--space-2);">
+      Manage HOSA events, announcements, campaigns and publicity activities.
+    </p>
+  </div>
+</div>
+
+<section style="margin-bottom: var(--space-6);">
+  <div class="card">
+    <h2 style="margin-top: 0;">Welcome to Publicity Management</h2>
+    <p style="color: var(--muted);">
+      This dashboard brings together the Association's publicity and
+      communications activities.
+    </p>
+    <p style="margin-bottom: 0;">
+      Select a management section below to continue.
+    </p>
+  </div>
+</section>
+
+<section>
+  <h2 style="font-size: var(--text-xl); margin-bottom: var(--space-3);">
+    Dashboard sections
+  </h2>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--space-4);">
+
+    <article class="card">
+      <h3>📅 Events</h3>
+      <p style="color: var(--muted);">
+        Access event management and manage existing HOSA events.
+      </p>
+      <a href="/admin/events">Open event management →</a>
+    </article>
+
+    <article class="card">
+      <h3>📋 Event Submission Reviews</h3>
+      <p style="color: var(--muted);">
+        Review member-submitted events, request corrections, reject submissions
+        with reasons, or approve and immediately publish events.
+      </p>
+      <a href="/admin/event-submissions">Open submission reviews →</a>
+      <p style="font-size: var(--text-xs); color: var(--muted); margin-bottom: 0;">
+        Publicity, Chairperson and Super Admin have equal review authority.
+      </p>
+    </article>
+
+    <article class="card">
+      <h3>📢 Announcements</h3>
+      <p style="color: var(--muted);">
+        Create, manage and publish official HOSA announcements.
+      </p>
+      <a href="/admin/announcements">Open announcements →</a>
+    </article>
+
+    <article class="card">
+      <h3>📣 Campaigns</h3>
+      <p style="color: var(--muted);">
+        Coordinate and manage HOSA publicity and communication campaigns.
+      </p>
+      <a href="/admin/campaigns">Open campaigns →</a>
+    </article>
+
+    <% if (canManagePublicityExpenses) { %>
+      <article class="card">
+        <h3>💰 Expense Requests</h3>
+        <p style="color: var(--muted);">
+          Submit and track expenditure requests for publicity activities.
+        </p>
+        <a href="/admin/publicity/expenses">Open expense requests →</a>
+      </article>
+    <% } %>
+
+    <article class="card">
+  <h3>📜 Publicity Activity Log</h3>
+  <p style="color: var(--muted);">
+    Review publicity management actions, responsible users and activity history.
+  </p>
+  <a href="/admin/publicity/activity">View activity log →</a>
+</article>
+
+  </div>
+</section>

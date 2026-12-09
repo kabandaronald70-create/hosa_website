@@ -14,10 +14,12 @@ export async function currentUser(req, res, next) {
   res.locals.currentProfile = null;
   res.locals.isAuthenticated = false;
   res.locals.currentLeadershipRoles = [];
+  res.locals.currentLeadershipAppointments = [];
   req.user = null;
   req.userRoles = [];
   req.profile = null;
   req.leadershipRoles = [];
+  req.leadershipAppointments = [];
 
   try {
     if (!req.session?.userId) {
@@ -40,7 +42,7 @@ export async function currentUser(req, res, next) {
         countUnread(user.id),
         countAnnouncementBadge(user.id),
         query(
-          `SELECT office_title
+          `SELECT office_title, category
    FROM leadership_roles
    WHERE user_id = $1
      AND status = 'active'
@@ -50,14 +52,22 @@ export async function currentUser(req, res, next) {
         ),
       ]);
 
-    const leadershipRoles = leadershipRes.rows
-      .map((r) => r.office_title?.trim())
-      .filter(Boolean);
+    const leadershipAppointments = leadershipRes.rows
+      .map((row) => ({
+        office_title: row.office_title?.trim(),
+        category: row.category?.trim(),
+      }))
+      .filter((appointment) => appointment.office_title && appointment.category);
+
+    const leadershipRoles = leadershipAppointments.map(
+      (appointment) => appointment.office_title,
+    );
 
     req.user = user;
     req.userRoles = roles;
     req.profile = profile;
     req.leadershipRoles = leadershipRoles;
+    req.leadershipAppointments = leadershipAppointments;
 
     res.locals.currentUser = user;
     res.locals.currentUserRoles = roles;
@@ -66,6 +76,7 @@ export async function currentUser(req, res, next) {
     res.locals.unreadNotifications = unread;
     res.locals.activeAnnouncements = unreadAnnouncements;
     res.locals.currentLeadershipRoles = leadershipRoles;
+    res.locals.currentLeadershipAppointments = leadershipAppointments;
   } catch (err) {
     logger.error({ err }, "Failed to load current user; treating as guest");
   }

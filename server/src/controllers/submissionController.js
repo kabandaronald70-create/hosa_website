@@ -3,6 +3,7 @@ import {
   createPendingOpportunity,
   listMyOpportunities,
 } from "../models/opportunityModel.js";
+import { listMyEventSubmissions } from "../models/eventSubmissionModel.js";
 import {
   storySubmissionSchema,
   opportunitySubmissionSchema,
@@ -104,14 +105,16 @@ export async function submitNewOpportunity(req, res, next) {
 
 export async function showMySubmissions(req, res, next) {
   try {
-    const [stories, opportunities] = await Promise.all([
+    const [stories, opportunities, eventSubmissions] = await Promise.all([
       listMyStories(req.user.id),
       listMyOpportunities(req.user.id),
+      listMyEventSubmissions(req.user.id),
     ]);
     res.render("submissions/my-submissions", {
       title: "My submissions — HOSA",
       stories,
       opportunities,
+      eventSubmissions,
       layout: "layouts/app", // ← Added
     });
   } catch (err) {

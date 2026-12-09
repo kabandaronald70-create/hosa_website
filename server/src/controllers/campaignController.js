@@ -9,6 +9,8 @@ import {
   removeBusinessFromCampaign,
 } from "../models/campaignModel.js";
 import { listAllBusinessesForAdmin } from "../models/businessModel.js";
+import { auditLog } from "../services/auditService.js";
+import { AUDIT_ACTIONS } from "../services/auditActions.js";
 
 export async function showAdminCampaigns(req, res, next) {
   try {
@@ -47,13 +49,24 @@ export async function showAdminCampaigns(req, res, next) {
 export async function actionCreateCampaign(req, res, next) {
   try {
     const { title, description, start_date, end_date } = req.body;
-    await createCampaign({
+    const created = await createCampaign({
       title,
       description,
       startDate: start_date,
       endDate: end_date,
       createdBy: req.user.id,
     });
+
+    if (created) {
+      await auditLog({
+        req,
+        action: AUDIT_ACTIONS.CAMPAIGN_CREATE,
+        targetType: "campaign",
+        targetId: created.id,
+        metadata: { title: created.title },
+      });
+    }
+
     req.flash("success", "Campaign created successfully.");
     res.redirect("/admin/campaigns");
   } catch (err) {
@@ -64,12 +77,23 @@ export async function actionCreateCampaign(req, res, next) {
 export async function actionUpdateCampaign(req, res, next) {
   try {
     const { title, description, start_date, end_date } = req.body;
-    await updateCampaign(req.params.id, {
+    const updated = await updateCampaign(req.params.id, {
       title,
       description,
       startDate: start_date,
       endDate: end_date,
     });
+
+    if (updated) {
+      await auditLog({
+        req,
+        action: AUDIT_ACTIONS.CAMPAIGN_UPDATE,
+        targetType: "campaign",
+        targetId: updated.id,
+        metadata: { title: updated.title },
+      });
+    }
+
     req.flash("success", "Campaign updated successfully.");
     res.redirect("/admin/campaigns");
   } catch (err) {
@@ -79,7 +103,18 @@ export async function actionUpdateCampaign(req, res, next) {
 
 export async function actionDeleteCampaign(req, res, next) {
   try {
-    await deleteCampaign(req.params.id);
+    const deleted = await deleteCampaign(req.params.id);
+
+    if (deleted) {
+      await auditLog({
+        req,
+        action: AUDIT_ACTIONS.CAMPAIGN_DELETE,
+        targetType: "campaign",
+        targetId: deleted.id,
+        metadata: { title: deleted.title },
+      });
+    }
+
     req.flash("success", "Campaign deleted.");
     res.redirect("/admin/campaigns");
   } catch (err) {
@@ -95,11 +130,39 @@ export async function actionToggleCampaignBusiness(req, res, next) {
       return res.redirect("/admin/campaigns");
     }
     if (action === "add") {
-      await addBusinessToCampaign(campaignId, businessId);
+      const added = await addBusinessToCampaign(campaignId, businessId);
+
+      if (added) {
+        await auditLog({
+          req,
+          action: AUDIT_ACTIONS.CAMPAIGN_BUSINESS_ADD,
+          targetType: "campaign",
+          targetId: campaignId,
+          metadata: { businessId },
+        });
+      }
+
       req.flash("success", "Business added to campaign.");
-    } else {
-      await removeBusinessFromCampaign(campaignId, businessId);
+    } else if (action === "remove") {
+      const removed = await removeBusinessFromCampaign(
+        campaignId,
+        businessId,
+      );
+
+      if (removed) {
+        await auditLog({
+          req,
+          action: AUDIT_ACTIONS.CAMPAIGN_BUSINESS_REMOVE,
+          targetType: "campaign",
+          targetId: campaignId,
+          metadata: { businessId },
+        });
+      }
+
       req.flash("success", "Business removed from campaign.");
+    } else {
+      req.flash("error", "Invalid campaign business action.");
+      return res.redirect("/admin/campaigns");
     }
     res.redirect("/admin/campaigns");
   } catch (err) {

@@ -93,12 +93,25 @@ export const env = Object.freeze({
       "SUPABASE_CONTRIBUTION_PROOF_BUCKET",
       "contribution-proofs",
     ),
+    eventSubmissionBucket: optional(
+      "SUPABASE_EVENT_SUBMISSION_BUCKET",
+      "event-submissions",
+    ),
     signedUrlTtlSeconds: boundedInt(
       "SUPABASE_SIGNED_URL_TTL_SECONDS",
       60,
       1,
       600,
     ),
+  },
+
+  brevo: {
+    apiKey: optional("BREVO_API_KEY", ""),
+    senderEmail: optional("BREVO_SENDER_EMAIL", ""),
+    senderName: optional("BREVO_SENDER_NAME", "HOSA"),
+    dailySendLimit: boundedInt("BREVO_DAILY_SEND_LIMIT", 250, 1, 300),
+    batchSize: boundedInt("EVENT_REMINDER_BATCH_SIZE", 25, 1, 100),
+    maxAttempts: boundedInt("EVENT_REMINDER_MAX_ATTEMPTS", 5, 1, 10),
   },
 
   log: {

@@ -8,6 +8,7 @@ import {
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { requireAuth } from "../middleware/auth.js";
+import { requireApprovedApi } from "../middleware/requireApproved.js";
 import {
   getDirectory,
   getDirectoryMember,
@@ -112,7 +113,7 @@ router.get("/api/me/saved", requireAuth, getMySaved);
 router.get("/api/me/rsvps", requireAuth, getMyRsvps);
 router.post("/api/saved", requireAuth, postSaved);
 router.delete("/api/saved/:id", requireAuth, deleteSaved);
-router.post("/api/rsvp/:slug", requireAuth, postRsvp);
-router.delete("/api/rsvp/:slug", requireAuth, deleteRsvpAction);
+router.post("/api/rsvp/:slug", requireAuth, requireApprovedApi, postRsvp);
+router.delete("/api/rsvp/:slug", requireAuth, requireApprovedApi, deleteRsvpAction);
 
 export default router;

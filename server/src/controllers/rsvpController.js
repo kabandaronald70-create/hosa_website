@@ -12,10 +12,12 @@ export async function setRsvp(req, res, next) {
   try {
     const slug = req.params.slug;
     const status = (req.body.status || "").trim();
+
     if (!ALLOWED.includes(status)) {
       req.flash("error", "Invalid RSVP status.");
       return res.redirect(`/events/${slug}`);
     }
+
     const event = await getEventBySlugForRsvp(slug);
     if (!event) {
       req.flash("error", "Event not found.");
@@ -27,9 +29,25 @@ export async function setRsvp(req, res, next) {
     res.redirect("/dashboard");
   } catch (err) {
     if (err.code === "EVENT_FULL") {
-      req.flash("error", "Sorry — this event is at capacity.");
-      return res.redirect("/dashboard");
+      req.flash("error", "Sorry, this event is at capacity.");
+      return res.redirect(`/events/${req.params.slug}`);
     }
+
+    if (err.code === "REGISTRATION_CLOSED") {
+      req.flash("error", "Registration for this event has closed.");
+      return res.redirect(`/events/${req.params.slug}`);
+    }
+
+    if (err.code === "EVENT_UNAVAILABLE") {
+      req.flash("error", "This event is no longer available.");
+      return res.redirect("/events");
+    }
+
+    if (err.code === "INVALID_RSVP_STATUS") {
+      req.flash("error", "Invalid RSVP status.");
+      return res.redirect(`/events/${req.params.slug}`);
+    }
+
     next(err);
   }
 }

@@ -1,4 +1,4 @@
-import { query } from "../config/db.js";
+import { query, withTransaction } from "../config/db.js";
 
 export async function getEventBySlugForRsvp(slug) {
   const { rows } = await query(
@@ -36,37 +36,76 @@ export async function getMyRsvp(eventId, userId) {
 }
 
 export async function upsertRsvp(eventId, userId, status) {
-  // Enforce capacity: if marking "going" and capacity is set, count existing "going".
-  const { rows: eventRows } = await query(
-    `SELECT capacity FROM events WHERE id = $1`,
-    [eventId],
-  );
-  const capacity = eventRows[0]?.capacity;
-
-  if (status === "going" && capacity != null) {
-    const { rows: countRows } = await query(
-      `SELECT COUNT(*)::int AS n
-         FROM event_rsvps
-        WHERE event_id = $1 AND status = 'going' AND user_id <> $2`,
-      [eventId, userId],
-    );
-    if (countRows[0].n >= capacity) {
-      const err = new Error("Event is at capacity.");
-      err.status = 409;
-      err.code = "EVENT_FULL";
-      throw err;
-    }
+  if (!["going", "maybe", "cancelled"].includes(status)) {
+    const err = new Error("Invalid RSVP status.");
+    err.status = 400;
+    err.code = "INVALID_RSVP_STATUS";
+    throw err;
   }
 
-  const { rows } = await query(
-    `INSERT INTO event_rsvps (event_id, user_id, status)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (event_id, user_id)
-     DO UPDATE SET status = EXCLUDED.status, updated_at = now()
-     RETURNING status, updated_at`,
-    [eventId, userId, status],
-  );
-  return rows[0];
+  return withTransaction(async (client) => {
+    const { rows: eventRows } = await client.query(
+      `SELECT id, capacity, registration_deadline, starts_at, status
+         FROM events
+        WHERE id = $1
+        FOR UPDATE`,
+      [eventId],
+    );
+
+    const event = eventRows[0];
+
+    if (!event || event.status !== "published") {
+      const err = new Error("This event is not available for registration.");
+      err.status = 404;
+      err.code = "EVENT_UNAVAILABLE";
+      throw err;
+    }
+
+    if (status !== "cancelled") {
+      const { rows: deadlineRows } = await client.query(
+        `SELECT COALESCE(registration_deadline, starts_at) <= now() AS closed
+           FROM events
+          WHERE id = $1`,
+        [eventId],
+      );
+
+      if (deadlineRows[0]?.closed) {
+        const err = new Error("Registration for this event is closed.");
+        err.status = 409;
+        err.code = "REGISTRATION_CLOSED";
+        throw err;
+      }
+    }
+
+    if (status === "going" && event.capacity != null) {
+      const { rows: countRows } = await client.query(
+        `SELECT COUNT(*)::int AS n
+           FROM event_rsvps
+          WHERE event_id = $1
+            AND status = 'going'
+            AND user_id <> $2`,
+        [eventId, userId],
+      );
+
+      if (countRows[0].n >= event.capacity) {
+        const err = new Error("Event is at capacity.");
+        err.status = 409;
+        err.code = "EVENT_FULL";
+        throw err;
+      }
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO event_rsvps (event_id, user_id, status)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (event_id, user_id)
+       DO UPDATE SET status = EXCLUDED.status, updated_at = now()
+       RETURNING status, updated_at`,
+      [eventId, userId, status],
+    );
+
+    return rows[0];
+  });
 }
 
 export async function deleteRsvp(eventId, userId) {

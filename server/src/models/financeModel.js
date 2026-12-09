@@ -496,6 +496,114 @@ export async function listExpenseApprovalHistoryForUser({
 }
 
 /**
+ * Lists expense requests submitted by the Publicity office.
+ * Only safe, office-scoped information is returned.
+ */
+export async function listPublicityExpenses({ limit = 50 } = {}) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+
+  const { rows } = await query(
+    `SELECT
+        e.id,
+        e.title,
+        e.amount,
+        e.currency,
+        e.category,
+        e.description,
+        e.status,
+        e.approval_stage,
+        e.submitted_office,
+        e.submitted_role,
+        e.rejection_reason,
+        e.rejected_at,
+        e.created_at,
+        e.updated_at,
+        mp.first_name AS requester_first_name,
+        mp.last_name AS requester_last_name
+     FROM expenses e
+     LEFT JOIN member_profiles mp
+       ON mp.user_id = e.requested_by
+     WHERE e.submitted_role = 'publicity'
+     ORDER BY e.created_at DESC
+     LIMIT $1`,
+    [safeLimit],
+  );
+
+  return rows;
+}
+
+/**
+ * Returns privacy-safe approval history for a Publicity expense.
+ * Internal approval comments are deliberately excluded.
+ */
+/**
+ * Retrieves one expense only when it belongs to the Publicity office.
+ * Private finance contact and payment-proof fields are excluded.
+ */
+export async function getPublicityExpenseById(expenseId) {
+  if (!expenseId) {
+    return null;
+  }
+
+  const { rows } = await query(
+    `SELECT
+        e.id,
+        e.title,
+        e.amount,
+        e.currency,
+        e.category,
+        e.description,
+        e.status,
+        e.approval_stage,
+        e.submitted_office,
+        e.submitted_role,
+        e.rejection_reason,
+        e.rejected_at,
+        e.created_at,
+        e.updated_at,
+        mp.first_name AS requester_first_name,
+        mp.last_name AS requester_last_name
+     FROM expenses e
+     LEFT JOIN member_profiles mp
+       ON mp.user_id = e.requested_by
+     WHERE e.id = $1
+       AND e.submitted_role = 'publicity'
+     LIMIT 1`,
+    [expenseId],
+  );
+
+  return rows[0] || null;
+}
+export async function listPublicityExpenseApprovalHistory({
+  expenseId,
+} = {}) {
+  if (!expenseId) {
+    return [];
+  }
+
+  const { rows } = await query(
+    `SELECT
+        h.id,
+        h.expense_id,
+        h.actor_role,
+        h.action,
+        h.created_at,
+        mp.first_name AS actor_first_name,
+        mp.last_name AS actor_last_name
+     FROM expense_approval_history h
+     INNER JOIN expenses e
+       ON e.id = h.expense_id
+     LEFT JOIN member_profiles mp
+       ON mp.user_id = h.actor_user_id
+     WHERE h.expense_id = $1
+       AND e.submitted_role = 'publicity'
+     ORDER BY h.created_at ASC, h.id ASC`,
+    [expenseId],
+  );
+
+  return rows;
+}
+/**
  * Updates a Regional Outreach Officer expense request only before
  * Projects Manager approval.
  */

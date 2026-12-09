@@ -1,4 +1,4 @@
-<header style="margin-bottom: var(--space-6);">
+<header class="events-header">
   <h1>Upcoming Events</h1>
   <p>Reunions, AGMs, career days, and fundraising activities.</p>
 </header>
@@ -9,56 +9,295 @@
     <p>Check back soon.</p>
   </div>
 <% } else { %>
-  <div class="stack">
+  <div class="event-grid">
     <% events.forEach((e) => { %>
-      <article class="card" style="display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-4); align-items: center;">
-        
-        <!-- Date Block -->
-        <div style="background: var(--gold); color: var(--ink); border-radius: var(--radius-sm); padding: var(--space-3); text-align: center; min-width: 80px;">
-          <div style="font-size: var(--text-lg); font-weight: 700; line-height: 1;"><%= new Date(e.starts_at).getDate() %></div>
-          <div style="font-size: var(--text-xs); text-transform: uppercase;"><%= new Date(e.starts_at).toLocaleString('en', { month: 'short' }) %></div>
-        </div>
-
-        <!-- Event Details -->
-        <div>
-          <h2 style="margin: 0 0 var(--space-2); font-size: var(--text-lg);"><%= e.title %></h2>
-          <p style="color: var(--muted); margin: 0; font-size: var(--text-sm);">
-            <%= new Date(e.starts_at).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit' }) %>
-            · <%= e.venue || 'Venue TBD' %>
-          </p>
-          <p style="margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm);">
-            <%= e.description ? e.description.slice(0, 160) + '…' : '' %>
-          </p>
-        </div>
-
-               <!-- Actions -->
-        <div style="display: flex; flex-direction: column; gap: var(--space-2);">
-          <a href="/events/<%= e.slug %>" class="btn btn--ghost btn--sm">Details</a>
-          
-          <% if (currentUser) { %>
-            <div style="display: flex; gap: var(--space-2);">
-              <button type="button" class="btn btn--primary btn--sm" style="flex-grow: 1;" data-rsvp="<%= e.slug %>" data-rsvped="false">RSVP</button>
-              <button type="button" class="btn btn--ghost btn--sm" data-save="event" data-id="<%= e.slug %>" style="padding-inline: var(--space-2);">☆</button>
-            </div>
+      <article class="event-card">
+        <a
+          href="/events/<%= encodeURIComponent(e.slug) %>"
+          class="event-card__banner"
+          aria-label="View details for <%= e.title %>"
+        >
+          <% if (e.poster_url) { %>
+            <img
+              src="<%= e.poster_url %>"
+              alt=""
+              class="event-card__poster"
+              loading="lazy"
+            >
           <% } else { %>
-            <a href="/login" class="btn btn--primary btn--sm">RSVP</a>
+            <div class="event-card__poster-fallback"></div>
           <% } %>
+
+          <div class="event-card__banner-overlay">
+            <h2><%= e.title %></h2>
+          </div>
+        </a>
+
+        <div class="event-card__body">
+          <div class="event-card__metadata">
+            <div>
+              <span class="event-card__label">Date</span>
+              <strong>
+                <%= new Date(e.starts_at).toLocaleDateString('en-GB', {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                  timeZone: e.timezone || 'Africa/Kampala'
+                }) %>
+              </strong>
+            </div>
+
+            <div>
+              <span class="event-card__label">Time</span>
+              <strong>
+                <%= new Date(e.starts_at).toLocaleTimeString('en-GB', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  timeZone: e.timezone || 'Africa/Kampala'
+                }) %>
+              </strong>
+            </div>
+
+            <div>
+              <span class="event-card__label">Location</span>
+              <strong>
+                <%= [e.venue, e.district].filter(Boolean).join(', ') || 'Venue to be announced' %>
+              </strong>
+            </div>
+
+            <div>
+              <span class="event-card__label">Organiser</span>
+              <strong><%= e.publisher_name || 'HOSA' %></strong>
+            </div>
+          </div>
+
+          <div class="event-card__actions">
+            <% if (currentUser) { %>
+              <button
+                type="button"
+                class="btn btn--primary"
+                data-rsvp="<%= e.slug %>"
+                data-rsvped="false"
+              >RSVP</button>
+            <% } else { %>
+              <a href="/login" class="btn btn--primary">RSVP</a>
+            <% } %>
+
+            <a
+              href="/events/<%= encodeURIComponent(e.slug) %>"
+              class="btn btn--ghost"
+            >Details</a>
+          </div>
         </div>
-        
       </article>
     <% }) %>
   </div>
+
+  <% const totalPages = Math.ceil(pagination.total / pagination.limit); %>
+  <% if (totalPages > 1) { %>
+    <nav class="events-pagination" aria-label="Events pagination">
+      <% if (pagination.page > 1) { %>
+        <a class="events-pagination__button" href="/events?page=<%= pagination.page - 1 %>" rel="prev">Previous</a>
+      <% } else { %>
+        <span class="events-pagination__button is-disabled" aria-disabled="true">Previous</span>
+      <% } %>
+
+      <div class="events-pagination__pages">
+        <% for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) { %>
+          <% if (pageNumber === pagination.page) { %>
+            <span class="events-pagination__page is-current" aria-current="page"><%= pageNumber %></span>
+          <% } else { %>
+            <a class="events-pagination__page" href="/events?page=<%= pageNumber %>"><%= pageNumber %></a>
+          <% } %>
+        <% } %>
+      </div>
+
+      <% if (pagination.page < totalPages) { %>
+        <a class="events-pagination__button" href="/events?page=<%= pagination.page + 1 %>" rel="next">Next</a>
+      <% } else { %>
+        <span class="events-pagination__button is-disabled" aria-disabled="true">Next</span>
+      <% } %>
+    </nav>
+  <% } %>
 <% } %>
 
 <style>
-  @media (max-width: 768px) {
-    article.card[style*="grid-template-columns"] {
-      grid-template-columns: auto 1fr !important;
+  .events-pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: var(--space-7);
+  }
+
+  .events-pagination__pages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .events-pagination__button,
+  .events-pagination__page {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 42px;
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--ink);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .events-pagination__button:not(.is-disabled):hover,
+  .events-pagination__page:not(.is-current):hover {
+    border-color: var(--green);
+    color: var(--green);
+  }
+
+  .events-pagination__page.is-current {
+    border-color: var(--green);
+    background: var(--green);
+    color: white;
+    cursor: default;
+  }
+
+  .events-pagination__button.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  @media (max-width: 480px) {
+    .events-pagination {
+      gap: 6px;
     }
-    article.card[style*="grid-template-columns"] > div:last-child {
-      grid-column: 1 / -1;
-      flex-direction: row !important;
-      justify-content: flex-end;
+
+    .events-pagination__button,
+    .events-pagination__page {
+      min-width: 38px;
+      min-height: 40px;
+      padding: 7px 9px;
+    }
+  }
+  .events-header {
+    margin-bottom: var(--space-6);
+  }
+
+  .event-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: var(--space-5);
+  }
+
+  .event-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--white);
+  }
+
+  .event-card__banner {
+    position: relative;
+    display: block;
+    height: 240px;
+    overflow: hidden;
+    background: var(--ink);
+    color: white;
+    text-decoration: none;
+  }
+
+  .event-card__poster,
+  .event-card__poster-fallback {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .event-card__poster-fallback {
+    background: linear-gradient(135deg, var(--green), var(--ink));
+  }
+
+  .event-card__banner-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    padding: var(--space-4);
+    background: linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.85),
+      rgba(0, 0, 0, 0.05) 75%
+    );
+  }
+
+  .event-card__banner-overlay h2 {
+    margin: 0;
+    color: white;
+    font-size: clamp(var(--text-lg), 4vw, var(--text-2xl));
+    line-height: 1.2;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+
+  .event-card__body {
+    padding: var(--space-4);
+  }
+
+  .event-card__metadata {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .event-card__metadata > div {
+    min-width: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .event-card__label {
+    flex: 0 0 90px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .event-card__label::after {
+    content: ":";
+  }
+
+  .event-card__metadata strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+  }
+
+  .event-card__actions {
+    display: flex;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+  }
+
+  .event-card__actions .btn {
+    flex: 1;
+    text-align: center;
+  }
+
+  @media (max-width: 480px) {
+    .event-card__banner {
+      height: 200px;
     }
   }
 </style>

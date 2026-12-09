@@ -1,0 +1,27 @@
+<div style="margin-bottom:var(--space-5);">
+  <h1 style="margin:0;">My Event Attendance</h1>
+  <p style="color:var(--muted);">Manage attendance for events you submitted and that have been published.</p>
+</div>
+
+<% if (!events || events.length === 0) { %>
+  <section class="card empty-state">
+    <h2>No published events available</h2>
+    <p>When an event you submitted is approved and published, it will appear here.</p>
+    <a href="/events" class="btn btn--primary">Browse Events</a>
+  </section>
+<% } else { %>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:var(--space-4);">
+    <% events.forEach((event) => { %>
+      <article class="card">
+        <h2 style="margin-top:0;"><%= event.title %></h2>
+        <p><strong>Date:</strong> <%= new Date(event.starts_at).toLocaleString("en-UG", { timeZone: event.timezone || "Africa/Kampala" }) %></p>
+        <p><strong>Venue:</strong> <%= event.venue || "Not specified" %></p>
+        <div style="display:flex;gap:var(--space-4);flex-wrap:wrap;margin:var(--space-3) 0;">
+          <span><strong><%= event.going_count %></strong> Going</span>
+          <span><strong><%= event.marked_count %></strong> Marked</span>
+        </div>
+        <a href="/dashboard/my-events/<%= event.id %>/attendance" class="btn btn--primary">Manage Attendance</a>
+      </article>
+    <% }) %>
+  </div>
+<% } %>

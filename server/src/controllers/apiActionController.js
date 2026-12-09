@@ -58,9 +58,21 @@ export async function postRsvp(req, res, next) {
     await upsertRsvp(event.id, req.user.id, status);
     res.json({ ok: true, status });
   } catch (err) {
-    if (err.code === "EVENT_FULL") {
-      return res.status(409).json({ error: "Event is at capacity." });
+    if (
+      err.code === "EVENT_FULL" ||
+      err.code === "REGISTRATION_CLOSED"
+    ) {
+      return res.status(409).json({ error: err.message });
     }
+
+    if (err.code === "EVENT_UNAVAILABLE") {
+      return res.status(404).json({ error: err.message });
+    }
+
+    if (err.code === "INVALID_RSVP_STATUS") {
+      return res.status(400).json({ error: err.message });
+    }
+
     next(err);
   }
 }

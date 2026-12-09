@@ -192,7 +192,11 @@
   display: grid;
   place-items: center;
   background:
-    radial-gradient(circle at 20% 20%, rgba(255,255,255,.15), transparent 35%),
+    radial-gradient(
+      circle at 20% 20%,
+      rgba(255, 255, 255, 0.15),
+      transparent 35%
+    ),
     linear-gradient(145deg, #254b78, #102644);
 }
 
@@ -201,9 +205,9 @@
   width: 112px;
   height: 112px;
   place-items: center;
-  border: 1px solid rgba(255,255,255,.35);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 50%;
-  background: rgba(255,255,255,.12);
+  background: rgba(255, 255, 255, 0.12);
   color: white;
   font-size: 2.5rem;
   font-weight: 800;
@@ -229,9 +233,9 @@
   align-items: center;
   gap: 8px;
   padding: 9px 13px;
-  border: 1px solid rgba(255,255,255,.35);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 30px;
-  background: rgba(8, 24, 45, .65);
+  background: rgba(8, 24, 45, 0.65);
   color: white;
   font-size: 0.78rem;
   font-weight: 700;
@@ -241,7 +245,7 @@
 }
 
 .directory-member-card__view:hover {
-  background: rgba(8, 24, 45, .9);
+  background: rgba(8, 24, 45, 0.9);
   color: white;
 }
 
@@ -284,7 +288,7 @@
   align-items: center;
   gap: 7px;
   margin: 5px 0 0;
-  color: rgba(255,255,255,.92);
+  color: rgba(255, 255, 255, 0.92);
   font-size: 0.85rem;
   line-height: 1.4;
 }
@@ -316,7 +320,7 @@
   margin-top: 12px;
   padding: 6px 10px;
   border-radius: 30px;
-  background: rgba(213, 166, 54, .14);
+  background: rgba(213, 166, 54, 0.14);
   color: #76550b;
   font-size: 0.72rem;
   font-weight: 800;
@@ -409,7 +413,7 @@
 
 @media (min-width: 900px) {
   .directory-layout {
-    grid-template-columns: 250px minmax(0, 1fr);
+    grid-template-columns: 290px minmax(0, 1fr);
   }
 
   .filter-sidebar {
@@ -461,140 +465,5 @@
 
   .directory-member-card:hover {
     transform: none;
-  }
-}
-
-
-/* Directory card social actions: bottom-right photo overlay */
-
-.directory-member-card__identity {
-  right: 145px;
-  bottom: 22px;
-  left: 20px;
-}
-
-.directory-member-card__social-actions {
-  position: absolute;
-  z-index: 2;
-  right: 14px;
-  bottom: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 7px;
-  max-width: 132px;
-  color: #fff;
-}
-
-.directory-member-card__social-stats {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 5px 8px;
-  border: 1px solid rgba(255, 255, 255, .2);
-  border-radius: 20px;
-  background: rgba(8, 24, 45, .72);
-  font-size: .72rem;
-  font-weight: 800;
-}
-
-.directory-member-card__social-stats > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.directory-member-card__social-buttons {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  width: 112px;
-}
-
-.directory-member-card__social-button {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 9px;
-  border: 1px solid rgba(255, 255, 255, .42);
-  border-radius: 18px;
-  background: rgba(8, 24, 45, .78);
-  color: #fff;
-  font: inherit;
-  font-size: .72rem;
-  font-weight: 800;
-  line-height: 1.2;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease;
-}
-
-.directory-member-card__social-button:hover,
-.directory-member-card__social-button[aria-pressed="true"] {
-  border-color: rgba(255, 255, 255, .8);
-  background: rgba(213, 166, 54, .95);
-  color: #102644;
-}
-
-.directory-member-card__social-button:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
-}
-
-.directory-member-card__social-button:disabled {
-  cursor: wait;
-  opacity: .65;
-}
-
-.directory-member-card__interaction-status {
-  max-width: 132px;
-  font-size: .65rem;
-  text-align: right;
-}
-
-.directory-member-card__interaction-status:empty {
-  display: none;
-}
-
-.directory-member-card__interaction-status[data-state="error"] {
-  color: #ffd0d0;
-}
-
-.directory-member-card__social-actions .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@media (max-width: 380px) {
-  .directory-member-card__identity {
-    right: 132px;
-    bottom: 17px;
-    left: 15px;
-  }
-
-  .directory-member-card__social-actions {
-    right: 9px;
-    bottom: 12px;
-    max-width: 120px;
-  }
-
-  .directory-member-card__social-buttons {
-    width: 104px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .directory-member-card__social-button {
-    transition: none;
   }
 }

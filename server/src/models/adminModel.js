@@ -685,6 +685,89 @@ export async function listAllRegionalReports() {
   return rows;
 }
 
+
+// ---------------------------------------------------------------------------
+// Publicity activity log
+// ---------------------------------------------------------------------------
+
+// Deliberately restricted: never include finance, member-management,
+// regional, moderation, or other unrelated audit actions.
+const PUBLICITY_ACTIVITY_ACTIONS = Object.freeze([
+  "event.create",
+  "event.update",
+  "event.publish",
+  "event.unpublish",
+  "event.cancel",
+  "event.archive",
+  "announcement.create",
+  "announcement.delete",
+  "campaign.create",
+  "campaign.update",
+  "campaign.delete",
+  "campaign.business_add",
+  "campaign.business_remove",
+]);
+
+/**
+ * Return only safe, publicity-related activity.
+ *
+ * Actor email, IP address, user agent, and unrestricted metadata are
+ * intentionally excluded from the result.
+ */
+export async function listPublicityActivity({
+  page = 1,
+  limit = 25,
+} = {}) {
+  const safePage = Math.max(1, Math.trunc(Number(page)) || 1);
+  const safeLimit = Math.min(
+    100,
+    Math.max(1, Math.trunc(Number(limit)) || 25),
+  );
+  const offset = (safePage - 1) * safeLimit;
+
+  const [countResult, activityResult] = await Promise.all([
+    query(
+      `SELECT COUNT(*)::int AS total
+         FROM audit_logs
+        WHERE action = ANY($1::text[])`,
+      [PUBLICITY_ACTIVITY_ACTIONS],
+    ),
+    query(
+      `SELECT
+          a.id,
+          a.action,
+          a.target_type,
+          a.target_id,
+          a.metadata->>'title' AS target_title,
+          COALESCE(
+            NULLIF(BTRIM(mp.display_name), ''),
+            NULLIF(
+              BTRIM(CONCAT_WS(' ', mp.first_name, mp.last_name)),
+              ''
+            ),
+            'Former member'
+          ) AS actor_name,
+          a.occurred_at
+         FROM audit_logs a
+         LEFT JOIN member_profiles mp
+           ON mp.user_id = a.actor_user_id
+        WHERE a.action = ANY($1::text[])
+        ORDER BY a.occurred_at DESC, a.id DESC
+        LIMIT $2 OFFSET $3`,
+      [PUBLICITY_ACTIVITY_ACTIONS, safeLimit, offset],
+    ),
+  ]);
+
+  const total = countResult.rows[0]?.total ?? 0;
+
+  return {
+    rows: activityResult.rows,
+    total,
+    page: safePage,
+    limit: safeLimit,
+    pages: Math.max(1, Math.ceil(total / safeLimit)),
+  };
+}
 export async function updateRegionalReportStatus(reportId, status) {
   const { rows } = await query(
     `UPDATE regional_reports 

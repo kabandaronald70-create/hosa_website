@@ -196,6 +196,10 @@
       <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">📂</div>
       <strong>My Submissions</strong>
     </a>
+    <a href="/dashboard/my-events" class="card" style="text-decoration: none; color: inherit; text-align: center; padding: var(--space-4);">
+      <div style="font-size: var(--text-2xl); margin-bottom: var(--space-2);">✓</div>
+      <strong>Manage Event Attendance</strong>
+    </a>
   </div>
 </section>
 
@@ -229,6 +233,42 @@
     <% } %>
   </section>
 </div>
+
+<!-- Upcoming Saved Events -->
+<section class="card" style="margin-top: var(--space-6);">
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
+    <h2 style="font-size: var(--text-lg); margin: 0;">My Upcoming Saved Events</h2>
+    <a href="/dashboard/saved" class="btn btn--ghost">Manage Saved Items</a>
+  </div>
+
+  <% if (!savedEvents || savedEvents.length === 0) { %>
+    <p style="color: var(--muted); font-size: var(--text-sm); margin-bottom: 0;">
+      You have no upcoming saved events. <a href="/events">Browse upcoming events</a>.
+    </p>
+  <% } else { %>
+    <ul style="list-style: none; padding: 0; margin: var(--space-4) 0 0;">
+      <% savedEvents.slice(0, 5).forEach((item) => { %>
+        <li style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) 0; border-bottom: 1px solid var(--border);">
+          <div>
+            <strong><%= item.data.title %></strong><br>
+            <span style="color: var(--muted); font-size: var(--text-sm);">
+              <%= item.data.sub ? new Date(item.data.sub).toLocaleDateString('en-GB') : 'Date to be confirmed' %>
+              <% if (item.data.sub2) { %>
+                · <%= item.data.sub2 %>
+              <% } %>
+            </span>
+          </div>
+          <a href="/events/<%= encodeURIComponent(item.data.slug || item.data.id) %>" class="btn btn--primary">View Event</a>
+        </li>
+      <% }) %>
+    </ul>
+    <% if (savedEvents.length > 5) { %>
+      <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: 0;">
+        Showing 5 of <%= savedEvents.length %> upcoming saved events.
+      </p>
+    <% } %>
+  <% } %>
+</section>
 
 <!-- Saved Items shortcut -->
 <section style="margin-top: var(--space-6); text-align: center;">
