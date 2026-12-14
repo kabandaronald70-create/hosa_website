@@ -20,18 +20,12 @@ export async function showDashboard(req, res, next) {
       profile,
       rsvps,
       requests,
-      finance,
-      publicExpenses,
-      completedExpenses,
       saved,
       onlineMembers,
     ] = await Promise.all([
       getProfileByUserId(req.user.id),
       listMyUpcomingRsvps(req.user.id, 5),
       listMyRequests(req.user.id),
-      getFinancialSummary(),
-      listPublicExpenseSummaries({ limit: 100 }),
-      listPublicCompletedExpenseSummaries({ limit: 100 }),
       listMySavedEnriched(req.user.id),
       listOnlineMembers(req.user.id),
     ]);
@@ -48,9 +42,6 @@ export async function showDashboard(req, res, next) {
       completion,
       rsvps,
       activeMentorship,
-      finance,
-      publicExpenses,
-      completedExpenses,
       savedEvents: saved.events,
       onlineMembers,
       layout: "layouts/app",
@@ -74,6 +65,39 @@ export async function showFinancialStatus(req, res, next) {
   }
 }
 
+export async function showPublicExpenseList(req, res, next) {
+  try {
+    const expenses = await listPublicExpenseSummaries({ limit: 100 });
+
+    return res.render("member/expense-list", {
+      title: "Active Expense Requests — HOSA",
+      heading: "Active Expense Requests",
+      description: "Review expense requests that are still in progress.",
+      expenses,
+      completed: false,
+      layout: "layouts/app",
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function showCompletedExpenseList(req, res, next) {
+  try {
+    const expenses = await listPublicCompletedExpenseSummaries({ limit: 100 });
+
+    return res.render("member/expense-list", {
+      title: "Completed Expense Requests — HOSA",
+      heading: "Completed Expense Requests",
+      description: "Review expense requests that have been paid and closed.",
+      expenses,
+      completed: true,
+      layout: "layouts/app",
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
 export async function showPublicExpenseDetail(req, res, next) {
   try {
     const expense = await getPublicExpenseDetailsById(req.params.id);

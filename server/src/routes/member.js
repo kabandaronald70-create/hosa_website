@@ -3,6 +3,8 @@ import {
   showDashboard,
   showFinancialStatus,
   showPendingApproval,
+  showPublicExpenseList,
+  showCompletedExpenseList,
   showPublicExpenseDetail,
 } from "../controllers/memberController.js";
 import {
@@ -40,6 +42,8 @@ const router = Router();
 // Dashboard access is gated by login + membership approval.
 router.get("/dashboard", requireAuth, showDashboard);
 router.get("/dashboard/financial-status", requireAuth, showFinancialStatus);
+router.get("/dashboard/expenses", requireAuth, showPublicExpenseList);
+router.get("/dashboard/expenses/completed", requireAuth, showCompletedExpenseList);
 router.get("/dashboard/expenses/:id", requireAuth, showPublicExpenseDetail);
 
 router.get("/dashboard/my-events", requireAuth, showMyAttendanceEvents);

@@ -85,64 +85,32 @@
 </section>
 
 <!-- HOSA Financial Status Card -->
-<% if (typeof finance !== 'undefined' && finance) { %>
-  <section class="card" style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-6); border-left: 4px solid var(--green); background: var(--ivory);">
-    <div>
-      <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-1); color: var(--green);">HOSA Financial Status</h2>
-      <p style="font-size: var(--text-sm); color: var(--muted); margin: 0;">View the Association's income, expenses, commitments and current balance.</p>
-    </div>
-    <a href="/dashboard/financial-status" class="btn btn--primary">View Financial Details</a>
-  </section>
-<% } %>
-
-<!-- Active Expense Requests -->
-<section class="card" style="margin-bottom: var(--space-6);">
-  <h2 style="margin-top: 0;">Active Expense Requests</h2>
-  <% if (publicExpenses && publicExpenses.length > 0) { %>
-    <ul style="list-style: none; padding: 0; margin: 0;">
-      <% publicExpenses.forEach((expense) => { %>
-        <li style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
-          <strong><%= expense.title %></strong>
-          <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
-            <% if (expense.status === "pending") { %>
-              <span class="badge badge--warning">Under Review</span>
-            <% } else if (expense.status === "approved" && expense.approval_stage === "payment") { %>
-              <span class="badge badge--success">Awaiting Payment</span>
-            <% } else if (expense.status === "rejected") { %>
-              <span class="badge badge--danger">Rejected</span>
-            <% } else { %>
-              <span class="badge"><%= expense.status %></span>
-            <% } %>
-            <a href="/dashboard/expenses/<%= encodeURIComponent(expense.id) %>" class="btn btn--ghost btn--sm">Details</a>
-          </div>
-        </li>
-      <% }); %>
-    </ul>
-  <% } else { %>
-    <p style="color: var(--muted);">There are currently no active expense requests.</p>
-  <% } %>
+<section class="card" style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-6); border-left: 4px solid var(--green); background: var(--ivory);">
+  <div>
+    <h2 style="font-size: var(--text-lg); margin: 0 0 var(--space-1); color: var(--green);">HOSA Financial Status</h2>
+    <p style="font-size: var(--text-sm); color: var(--muted); margin: 0;">View the Association's income, expenses, commitments and current balance.</p>
+  </div>
+  <a href="/dashboard/financial-status" class="btn btn--primary">View Financial Details</a>
 </section>
 
-<!-- Completed Expenses -->
-<section class="card" style="margin-bottom: var(--space-6);">
-  <h2 style="margin-top: 0;">Completed Expenses</h2>
-  <% if (completedExpenses && completedExpenses.length > 0) { %>
-    <ul style="list-style: none; padding: 0; margin: 0;">
-      <% completedExpenses.forEach((expense) => { %>
-        <li style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) 0; border-bottom: 1px solid var(--line);">
-          <strong><%= expense.title %></strong>
-          <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
-            <span class="badge badge--success">Paid — Closed</span>
-            <a href="/dashboard/expenses/<%= encodeURIComponent(expense.id) %>" class="btn btn--ghost btn--sm">Details</a>
-          </div>
-        </li>
-      <% }); %>
-    </ul>
-  <% } else { %>
-    <p style="color: var(--muted);">No completed expenses to display yet.</p>
-  <% } %>
-</section>
+<!-- Member Expense Requests -->
+<section aria-labelledby="member-expense-requests-title" style="margin-bottom: var(--space-6);">
+  <h2 id="member-expense-requests-title" style="margin: 0 0 var(--space-4);">My Expense Requests</h2>
 
+  <div class="member-quick-actions">
+    <article class="member-quick-action">
+      <h3>Active Expense Requests</h3>
+      <p>Track expense requests that are currently under review or awaiting payment.</p>
+      <a href="/dashboard/expenses" class="btn btn--primary">View Active Requests</a>
+    </article>
+
+    <article class="member-quick-action">
+      <h3>Completed Expense Requests</h3>
+      <p>Review expense requests that have been paid and closed.</p>
+      <a href="/dashboard/expenses/completed" class="btn btn--accent">View Completed Requests</a>
+    </article>
+  </div>
+</section>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-5);">
   <!-- Upcoming RSVPs -->
   <section class="card">

@@ -1,0 +1,61 @@
+<header style="margin-bottom: var(--space-5);">
+  <h1 style="margin-bottom: var(--space-2);"><%= heading %></h1>
+  <p style="color: var(--muted); margin: 0;"><%= description %></p>
+</header>
+
+<% if (expenses && expenses.length > 0) { %>
+  <section aria-label="<%= heading %>" style="display: grid; gap: var(--space-3);">
+    <% expenses.forEach((expense) => { %>
+      <article class="card" style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap;">
+        <div style="flex: 1 1 240px; min-width: 0;">
+          <div style="display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap;">
+            <h2 style="font-size: var(--text-lg); margin: 0;"><%= expense.title %></h2>
+
+            <% if (completed) { %>
+              <span class="badge badge--success">Paid — Closed</span>
+            <% } else if (expense.status === "pending") { %>
+              <span class="badge badge--warning">Under Review</span>
+            <% } else if (expense.status === "approved" && expense.approval_stage === "payment") { %>
+              <span class="badge badge--success">Awaiting Payment</span>
+            <% } else if (expense.status === "rejected") { %>
+              <span class="badge badge--danger">Rejected</span>
+            <% } else { %>
+              <span class="badge"><%= expense.status %></span>
+            <% } %>
+          </div>
+
+          <p style="margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm);">
+            <strong>UGX <%= Number(expense.amount || 0).toLocaleString("en-UG") %></strong>
+            <span aria-hidden="true"> · </span>
+            <%= expense.category %>
+            <span aria-hidden="true"> · </span>
+            <%= expense.submitted_office %>
+          </p>
+
+          <p style="margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm);">
+            Submitted: <%= expense.created_at ? new Date(expense.created_at).toLocaleDateString("en-UG") : "Date unavailable" %>
+            <% if (completed) { %>
+              <span aria-hidden="true"> · </span>
+              Paid: <%= expense.paid_at ? new Date(expense.paid_at).toLocaleDateString("en-UG") : "Date unavailable" %>
+            <% } %>
+          </p>
+        </div>
+
+        <a href="/dashboard/expenses/<%= encodeURIComponent(expense.id) %>" class="btn btn--secondary">
+          View Details
+        </a>
+      </article>
+    <% }); %>
+  </section>
+<% } else { %>
+  <section class="card" style="text-align: center; padding: var(--space-6);">
+    <h2 style="margin-top: 0;"><%= completed ? "No completed expense requests yet" : "No active expense requests" %></h2>
+    <p style="color: var(--muted); margin-bottom: 0;">
+      <%= completed
+        ? "Paid and closed expense requests will appear here."
+        : "There are currently no expense requests in progress." %>
+    </p>
+  </section>
+<% } %>
+
+<a href="/dashboard" class="btn btn--ghost" style="margin-top: var(--space-4);">Back to Dashboard</a>

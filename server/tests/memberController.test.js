@@ -51,6 +51,8 @@ import {
   showDashboard,
   showFinancialStatus,
   showPublicExpenseDetail,
+  showPublicExpenseList,
+  showCompletedExpenseList,
 } from "../src/controllers/memberController.js";
 
 describe("Member dashboard", () => {
@@ -117,7 +119,7 @@ describe("Member dashboard", () => {
     ]);
   });
 
-  it("loads active and completed public expenses for the dashboard", async () => {
+  it("does not load expense lists on the dashboard", async () => {
     const onlineMembers = [
       { user_id: "member-2", full_name: "Online Member", avatar_path: null },
     ];
@@ -126,33 +128,17 @@ describe("Member dashboard", () => {
     await showDashboard(req, res, next);
 
     expect(mocks.listOnlineMembers).toHaveBeenCalledWith("member-id");
+    expect(mocks.listPublicExpenseSummaries).not.toHaveBeenCalled();
+    expect(mocks.listPublicCompletedExpenseSummaries).not.toHaveBeenCalled();
 
-    expect(mocks.listPublicExpenseSummaries).toHaveBeenCalledWith({
-      limit: 100,
-    });
-
-    expect(mocks.listPublicCompletedExpenseSummaries).toHaveBeenCalledWith({
-      limit: 100,
-    });
-
-    expect(res.render).toHaveBeenCalledWith(
-      "dashboard",
-      expect.objectContaining({
-        publicExpenses: [
-          expect.objectContaining({
-            id: "active-expense-id",
-          }),
-        ],
-        completedExpenses: [
-          expect.objectContaining({
-            id: "completed-expense-id",
-          }),
-        ],
-        onlineMembers,
-        layout: "layouts/app",
-      }),
-    );
-
+    const [view, data] = res.render.mock.calls[0];
+    expect(view).toBe("dashboard");
+    expect(data).toEqual(expect.objectContaining({
+      onlineMembers,
+      layout: "layouts/app",
+    }));
+    expect(data).not.toHaveProperty("publicExpenses");
+    expect(data).not.toHaveProperty("completedExpenses");
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -165,18 +151,13 @@ describe("Member dashboard", () => {
         completion: 80,
         rsvps: [],
         activeMentorship: 0,
-        finance: expect.objectContaining({
-          totalIncome: 500000,
-          totalExpenses: 100000,
-        }),
       }),
     );
   });
 
   it("forwards errors when loading dashboard data fails", async () => {
-    const error = new Error("Unable to load completed expenses");
-
-    mocks.listPublicCompletedExpenseSummaries.mockRejectedValue(error);
+    const error = new Error("Unable to load online members");
+    mocks.listOnlineMembers.mockRejectedValue(error);
 
     await showDashboard(req, res, next);
 
@@ -184,6 +165,71 @@ describe("Member dashboard", () => {
     expect(res.render).not.toHaveBeenCalled();
   });
 
+  it("renders the active public expense list", async () => {
+    const expenses = [
+      { id: "active-expense-id", title: "School outreach transport", status: "pending" },
+    ];
+    mocks.listPublicExpenseSummaries.mockResolvedValue(expenses);
+
+    await showPublicExpenseList(req, res, next);
+
+    expect(mocks.listPublicExpenseSummaries).toHaveBeenCalledWith({ limit: 100 });
+    expect(res.render).toHaveBeenCalledWith(
+      "member/expense-list",
+      expect.objectContaining({
+        title: "Active Expense Requests — HOSA",
+        heading: "Active Expense Requests",
+        expenses,
+        completed: false,
+        layout: "layouts/app",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("forwards errors when loading the active public expense list fails", async () => {
+    const error = new Error("Unable to load active expenses");
+    mocks.listPublicExpenseSummaries.mockRejectedValue(error);
+
+    await showPublicExpenseList(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.render).not.toHaveBeenCalled();
+  });
+
+  it("renders the completed public expense list", async () => {
+    const expenses = [
+      { id: "completed-expense-id", title: "School materials", status: "paid" },
+    ];
+    mocks.listPublicCompletedExpenseSummaries.mockResolvedValue(expenses);
+
+    await showCompletedExpenseList(req, res, next);
+
+    expect(mocks.listPublicCompletedExpenseSummaries).toHaveBeenCalledWith({
+      limit: 100,
+    });
+    expect(res.render).toHaveBeenCalledWith(
+      "member/expense-list",
+      expect.objectContaining({
+        title: "Completed Expense Requests — HOSA",
+        heading: "Completed Expense Requests",
+        expenses,
+        completed: true,
+        layout: "layouts/app",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("forwards errors when loading the completed public expense list fails", async () => {
+    const error = new Error("Unable to load completed expenses");
+    mocks.listPublicCompletedExpenseSummaries.mockRejectedValue(error);
+
+    await showCompletedExpenseList(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.render).not.toHaveBeenCalled();
+  });
   it("renders the financial details using the current summary", async () => {
     await showFinancialStatus(req, res, next);
 

@@ -103,12 +103,21 @@ export async function showSystemHealth(req, res, next) {
     const dbStatus = await query("SELECT NOW() AS now");
     const dbTime = dbStatus.rows[0].now;
 
+    const dbIdentityResult = await query(`
+      SELECT
+        current_user AS "currentUser",
+        session_user AS "sessionUser",
+        current_database() AS "databaseName"
+    `);
+    const dbIdentity = dbIdentityResult.rows[0];
+
     const userCount = await query("SELECT COUNT(*)::int AS n FROM users");
     const storyCount = await query("SELECT COUNT(*)::int AS n FROM stories");
     const eventCount = await query("SELECT COUNT(*)::int AS n FROM events");
 
     const stats = {
       dbTime,
+      dbIdentity,
       users: userCount.rows[0].n,
       stories: storyCount.rows[0].n,
       events: eventCount.rows[0].n,
