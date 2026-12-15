@@ -91,7 +91,7 @@
             <p style="font-size: var(--text-xs); margin: var(--space-1) 0 0;"><%= a.description %></p>
           <% } %>
         </div>
-        <a href="<%= a.file_path %>" target="_blank" class="btn btn--ghost btn--sm">⬇ Download</a>
+        <a href="/projects/attachments/<%= a.id %>/download" target="_blank" class="btn btn--ghost btn--sm">⬇ Download</a>
       </div>
     <% }) %>
   </div>

@@ -3,7 +3,11 @@ import {
   createProject,
   listRegionalOfficerProjects,
 } from "../models/projectModel.js";
-import { uploadProjectImage } from "../services/projectFileService.js";
+import {
+  uploadProjectImage,
+  cleanupProjectFile,
+  createProjectSignedUrl,
+} from "../services/projectFileService.js";
 import { auditLog } from "../services/auditService.js";
 import { notifyProjectProposalSubmitted } from "../services/notificationsService.js";
 import {
@@ -132,6 +136,54 @@ export async function showRegionalDashboard(req, res, next) {
   }
 }
 
+export async function actionDownloadRegionalProjectImage(req, res, next) {
+  try {
+    // Confirm the officer's current regional appointment.
+    const { rows: roleRows } = await query(
+      `SELECT office_title
+       FROM leadership_roles
+       WHERE user_id = $1
+         AND LOWER(BTRIM(office_title)) ~ '^(outreach officer +[(]eastern[)]|outreach officer +[(]central[)]|outreach officer +[(]western[)]|outreach officer +[(]northern[)])$'
+         AND status = 'active'
+         AND (term_start IS NULL OR term_start <= CURRENT_DATE)
+         AND (term_end IS NULL OR term_end >= CURRENT_DATE)`,
+      [req.user.id],
+    );
+
+    if (roleRows.length === 0) {
+      return res.status(404).send("Project image not found.");
+    }
+
+    const region = getRegionalOfficeRegion(roleRows[0].office_title);
+
+    if (!region) {
+      return res.status(404).send("Project image not found.");
+    }
+
+    // Only the submitting officer can access their regional proposal image.
+    const { rows: projectRows } = await query(
+      `SELECT image_path
+       FROM projects
+       WHERE id = $1
+         AND created_by = $2
+         AND region = $3
+         AND proposal_source = 'regional_outreach'
+         AND image_path IS NOT NULL`,
+      [req.params.id, req.user.id, region],
+    );
+
+    if (projectRows.length === 0) {
+      return res.status(404).send("Project image not found.");
+    }
+
+    const signedUrl = await createProjectSignedUrl(projectRows[0].image_path);
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(302, signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
 // ---------------------------------------------------------------------------
 // Regional Outreach Expense Requests
 // ---------------------------------------------------------------------------
@@ -353,19 +405,28 @@ export async function actionSubmitRegionalProposal(req, res, next) {
       );
     }
 
-    const created = await createProject({
-      title,
-      description,
-      region,
-      category,
-      budget: parseFloat(budget),
-      startDate: null,
-      endDate: null,
-      leadUserId: req.user.id,
-      createdBy: req.user.id,
-      proposalSource: "regional_outreach",
-      imagePath,
-    });
+    let created;
+
+    try {
+      created = await createProject({
+        title,
+        description,
+        region,
+        category,
+        budget: parseFloat(budget),
+        startDate: null,
+        endDate: null,
+        leadUserId: req.user.id,
+        createdBy: req.user.id,
+        proposalSource: "regional_outreach",
+        imagePath,
+      });
+    } catch (dbErr) {
+      if (imagePath) {
+        await cleanupProjectFile(imagePath);
+      }
+      throw dbErr;
+    }
 
     await auditLog({
       req,

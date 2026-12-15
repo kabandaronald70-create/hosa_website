@@ -1,4 +1,4 @@
-﻿<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5); flex-wrap: wrap; gap: var(--space-3);">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5); flex-wrap: wrap; gap: var(--space-3);">
   <div>
     <h1 style="margin: 0;"><%= project.title %></h1>
     <p style="color: var(--muted); margin: var(--space-1) 0 0; font-size: var(--text-sm);">
@@ -188,7 +188,7 @@
               <strong style="font-size: var(--text-sm);"><%= a.title %></strong><br>
               <span style="font-size: 10px; color: var(--muted);"><%= a.file_name %></span>
             </div>
-            <a href="<%= a.file_path %>" target="_blank" class="btn btn--ghost btn--sm">⬇ Download</a>
+            <a href="/admin/projects/attachments/<%= a.id %>/download" target="_blank" class="btn btn--ghost btn--sm">⬇ Download</a>
           </div>
         <% }) %>
       </div>

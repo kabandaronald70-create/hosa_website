@@ -10,8 +10,11 @@ import {
 import {
   showPublicProjects,
   showProjectDetails,
+  downloadPublicProjectAttachment,
+  downloadPublicProjectImage,
 } from "../controllers/projectController.js";
 import { requireAuth } from "../middleware/auth.js";
+import { requireApproved } from "../middleware/requireApproved.js";
 
 import { showArchive } from "../controllers/publicEjsController.js";
 import {
@@ -83,6 +86,18 @@ router.get("/businesses", showBusinessDirectory);
 router.get("/business-network", requireAuth, showNetworkBoard);
 
 router.get("/projects", requireAuth, showPublicProjects);
+router.get(
+  "/projects/attachments/:attachmentId/download",
+  requireAuth,
+  requireApproved,
+  downloadPublicProjectAttachment,
+);
+router.get(
+  "/projects/:id/image",
+  requireAuth,
+  requireApproved,
+  downloadPublicProjectImage,
+);
 router.get("/projects/:id", requireAuth, showProjectDetails);
 
 export default router;

@@ -522,11 +522,7 @@ export async function decideProjectApproval({
  * Does not expose other Outreach Officers' contact information.
  */
 export async function listProjectApprovalQueue(stage, userId) {
-  const allowedStages = [
-    "projects_manager",
-    "chairperson",
-    "super_admin",
-  ];
+  const allowedStages = ["projects_manager", "chairperson", "super_admin"];
 
   if (!allowedStages.includes(stage) || !userId) {
     return [];
@@ -678,18 +674,44 @@ export async function createAttachment({
 export async function listAttachments(projectId) {
   const { rows } = await query(
     `SELECT
-       pa.*,
-       u.email AS uploader_email
-     FROM project_attachments pa
-     LEFT JOIN users u ON pa.uploaded_by = u.id
-     WHERE pa.project_id = $1
-     ORDER BY pa.created_at DESC`,
+  pa.id,
+  pa.project_id,
+  pa.title,
+  pa.description,
+  pa.file_name,
+  pa.uploaded_by,
+  pa.created_at,
+  u.email AS uploader_email
+FROM project_attachments pa
+LEFT JOIN users u ON pa.uploaded_by = u.id
+WHERE pa.project_id = $1
+ORDER BY pa.created_at DESC`,
     [projectId],
   );
 
   return rows;
 }
 
+export async function getAttachmentById(attachmentId) {
+  const { rows } = await query(
+    `SELECT
+       pa.*,
+       p.approval_status AS project_approval_status,
+       p.approval_stage,
+       p.status AS project_status,
+       p.proposal_source,
+       p.region AS project_region,
+       p.lead_user_id AS project_lead_user_id,
+       p.created_by AS project_created_by
+     FROM project_attachments pa
+     JOIN projects p ON p.id = pa.project_id
+     WHERE pa.id = $1
+     LIMIT 1`,
+    [attachmentId],
+  );
+
+  return rows[0] || null;
+}
 export async function updateProject(id, data) {
   const {
     title,

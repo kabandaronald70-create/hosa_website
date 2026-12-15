@@ -29,18 +29,11 @@ beforeEach(() => {
 });
 
 describe("Super Admin System Health", () => {
-  it("renders database connection identity and system statistics", async () => {
+  it("renders system health statistics without database identity details", async () => {
     const dbTime = new Date("2026-12-14T02:00:00.000Z");
 
     mocks.query
       .mockResolvedValueOnce({ rows: [{ now: dbTime }] })
-      .mockResolvedValueOnce({
-        rows: [{
-          currentUser: "hosa_app",
-          sessionUser: "hosa_app",
-          databaseName: "postgres",
-        }],
-      })
       .mockResolvedValueOnce({ rows: [{ n: 100 }] })
       .mockResolvedValueOnce({ rows: [{ n: 20 }] })
       .mockResolvedValueOnce({ rows: [{ n: 15 }] });
@@ -49,37 +42,35 @@ describe("Super Admin System Health", () => {
 
     await showSystemHealth(req, res, next);
 
-    expect(mocks.query).toHaveBeenCalledTimes(5);
-    expect(mocks.query.mock.calls[1][0]).toContain("current_user");
-    expect(mocks.query.mock.calls[1][0]).toContain("session_user");
-    expect(mocks.query.mock.calls[1][0]).toContain("current_database");
+    expect(mocks.query).toHaveBeenCalledTimes(4);
 
     expect(res.render).toHaveBeenCalledWith(
       "super/health",
       expect.objectContaining({
+        title: "System Health — Super Admin",
+        layout: "layouts/app",
         stats: expect.objectContaining({
           dbTime,
-          dbIdentity: {
-            currentUser: "hosa_app",
-            sessionUser: "hosa_app",
-            databaseName: "postgres",
-          },
           users: 100,
           stories: 20,
           events: 15,
+          nodeVersion: process.version,
+          uptime: expect.any(Number),
+          memory: expect.stringMatching(/^\d+ MB$/),
         }),
       }),
     );
 
+    const renderedStats = res.render.mock.calls[0][1].stats;
+
+    expect(renderedStats).not.toHaveProperty("dbIdentity");
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("passes database identity query errors to Express error handling", async () => {
-    const error = new Error("Database identity query failed");
+  it("passes database query errors to Express error handling", async () => {
+    const error = new Error("Database health query failed");
 
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ now: new Date() }] })
-      .mockRejectedValueOnce(error);
+    mocks.query.mockRejectedValueOnce(error);
 
     const { req, res, next } = createMocks();
 

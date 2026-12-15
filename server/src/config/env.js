@@ -93,6 +93,7 @@ export const env = Object.freeze({
       "SUPABASE_CONTRIBUTION_PROOF_BUCKET",
       "contribution-proofs",
     ),
+    projectBucket: optional("SUPABASE_PROJECT_BUCKET", "project-files"),
     eventSubmissionBucket: optional(
       "SUPABASE_EVENT_SUBMISSION_BUCKET",
       "event-submissions",

@@ -25,7 +25,7 @@
           
           <!-- Project Image -->
           <% if (p.image_path) { %>
-            <img src="<%= p.image_path %>" alt="<%= p.title %>" style="width: 100%; height: 180px; object-fit: cover;">
+            <img src="/projects/<%= p.id %>/image" alt="<%= p.title %>" style="width: 100%; height: 180px; object-fit: cover;">
           <% } else { %>
             <div style="width: 100%; height: 180px; background: var(--ivory); display: grid; place-items: center; color: var(--muted);">
               <span style="font-size: 48px;">🏗️</span>

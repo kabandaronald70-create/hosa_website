@@ -1,4 +1,4 @@
-﻿<div style="margin-bottom:1.25rem;">
+<div style="margin-bottom:1.25rem;">
   <a href="/admin/project-proposals" class="btn btn--secondary">
     &larr; Back to Approval Queue
   </a>
@@ -37,7 +37,7 @@
   <% if (project.image_path) { %>
     <div style="margin-top:1.25rem;">
       <img
-        src="<%= project.image_path %>"
+        src="/admin/project-proposals/<%= project.id %>/image"
         alt="Project proposal image"
         loading="lazy"
         style="display:block; width:100%; max-height:380px; object-fit:cover; border-radius:var(--radius-md, 8px);"

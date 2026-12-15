@@ -42,6 +42,10 @@ import {
   showProjectApprovalQueue,
   showProjectProposalReview,
   actionDecideProjectProposal,
+  downloadAdminProjectAttachment,
+  downloadProjectProposalAttachment,
+  downloadAdminProjectImage,
+  downloadProjectProposalImage,
 } from "../controllers/projectController.js";
 
 import {
@@ -555,10 +559,23 @@ router.post(
 
 // View individual project: Super Admin, Projects Manager, Chairperson.
 router.get(
+  "/admin/projects/:id/image",
+  requireAuth,
+  requireProjectAccess,
+  downloadAdminProjectImage,
+);
+router.get(
   "/admin/projects/:id",
   requireAuth,
   requireProjectAccess,
   showAdminProjectDetail,
+);
+
+router.get(
+  "/admin/projects/attachments/:attachmentId/download",
+  requireAuth,
+  requireProjectAccess,
+  downloadAdminProjectAttachment,
 );
 
 // All project mutations: Super Admin or Projects Manager.
@@ -679,10 +696,23 @@ router.get(
 );
 
 router.get(
+  "/admin/project-proposals/:id/image",
+  requireAuth,
+  requireProjectApprovalAccess,
+  downloadProjectProposalImage,
+);
+router.get(
   "/admin/project-proposals/:id",
   requireAuth,
   requireProjectApprovalAccess,
   showProjectProposalReview,
+);
+
+router.get(
+  "/admin/project-proposals/:id/attachments/:attachmentId/download",
+  requireAuth,
+  requireProjectApprovalAccess,
+  downloadProjectProposalAttachment,
 );
 
 router.post(

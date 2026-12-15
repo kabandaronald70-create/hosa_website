@@ -419,7 +419,7 @@ function isValidLegacyWordDocument(buffer) {
     return false;
   }
 }
-async function detectEventFile(buffer, documentType) {
+export async function detectEventFile(buffer, documentType) {
   const detected = await fileTypeFromBuffer(buffer);
 
   if (documentType === "poster") {

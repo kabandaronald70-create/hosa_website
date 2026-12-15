@@ -5,6 +5,7 @@ import { csrfCheck } from "../middleware/csrf.js";
 import { requireOutreachOfficer } from "../middleware/requireOutreachOfficer.js";
 import {
   showRegionalDashboard,
+  actionDownloadRegionalProjectImage,
   showRegionalProposalForm,
   actionSubmitRegionalProposal,
   showRegionalReports,
@@ -34,6 +35,13 @@ const upload = multer({
 });
 
 // --- Regional Dashboard ---
+router.get(
+  "/regional/projects/:id/image",
+  requireAuth,
+  requireOutreachOfficer,
+  actionDownloadRegionalProjectImage,
+);
+
 router.get(
   "/regional/dashboard",
   requireAuth,

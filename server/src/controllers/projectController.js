@@ -8,6 +8,7 @@ import {
   updateMilestoneStatus,
   createAttachment,
   listAttachments,
+  getAttachmentById,
   updateProject,
   deleteProject,
   listOutreachOfficers,
@@ -20,6 +21,8 @@ import { listRegionalExpensesForProjectsManagerReview } from "../models/financeM
 import {
   uploadProjectFile,
   uploadProjectImage,
+  createProjectSignedUrl,
+  cleanupProjectFile,
 } from "../services/projectFileService.js";
 import { auditLog } from "../services/auditService.js";
 import {
@@ -158,19 +161,25 @@ export async function actionCreateProject(req, res, next) {
       );
     }
 
-    const created = await createProject({
-      title,
-      description,
-      region,
-      category,
-      budget: parseFloat(budget),
-      startDate: start_date || null,
-      endDate: end_date || null,
-      leadUserId: lead_user_id || null,
-      createdBy: req.user.id,
-      proposalSource: "projects_manager",
-      imagePath,
-    });
+    let created;
+    try {
+      created = await createProject({
+        title,
+        description,
+        region,
+        category,
+        budget: parseFloat(budget),
+        startDate: start_date || null,
+        endDate: end_date || null,
+        leadUserId: lead_user_id || null,
+        createdBy: req.user.id,
+        proposalSource: "projects_manager",
+        imagePath,
+      });
+    } catch (err) {
+      await cleanupProjectFile(imagePath);
+      throw err;
+    }
 
     await notifyProjectProposalSubmitted(created);
 
@@ -270,14 +279,19 @@ export async function actionUploadProjectFile(req, res, next) {
     );
 
     // Save metadata to DB
-    await createAttachment({
-      projectId: id,
-      title,
-      description,
-      filePath: storagePath,
-      fileName: originalName,
-      uploadedBy: req.user.id,
-    });
+    try {
+      await createAttachment({
+        projectId: id,
+        title,
+        description,
+        filePath: storagePath,
+        fileName: originalName,
+        uploadedBy: req.user.id,
+      });
+    } catch (err) {
+      await cleanupProjectFile(storagePath);
+      throw err;
+    }
 
     await auditLog({
       req,
@@ -542,6 +556,215 @@ export async function showProjectProposalReview(req, res, next) {
       currentStage: getProjectApprovalStageLabel(project.approval_stage),
       layout: "layouts/app",
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Downloads an attachment belonging to an approved public project.
+ */
+export async function downloadPublicProjectAttachment(req, res, next) {
+  try {
+    const attachment = await getAttachmentById(req.params.attachmentId);
+
+    if (!attachment || attachment.project_approval_status !== "approved") {
+      return res.status(404).render("public/404", {
+        title: "Project attachment not found",
+        layout: "layouts/public",
+      });
+    }
+
+    const signedUrl = await createProjectSignedUrl(
+      attachment.file_path,
+      attachment.file_name,
+    );
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Downloads an attachment for an authorized project administrator.
+ */
+export async function downloadAdminProjectAttachment(req, res, next) {
+  try {
+    const attachment = await getAttachmentById(req.params.attachmentId);
+
+    if (!attachment) {
+      return res.status(404).render("admin/404", {
+        title: "Project attachment not found",
+        layout: "layouts/app",
+      });
+    }
+
+    const signedUrl = await createProjectSignedUrl(
+      attachment.file_path,
+      attachment.file_name,
+    );
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Downloads a proposal attachment only for an eligible reviewer
+ * who is still authorized to participate in the current approval stage.
+ */
+export async function downloadProjectProposalAttachment(req, res, next) {
+  try {
+    const attachment = await getAttachmentById(req.params.attachmentId);
+
+    if (!attachment) {
+      return res.status(404).render("admin/404", {
+        title: "Project attachment not found",
+        layout: "layouts/app",
+      });
+    }
+
+    if (
+      req.params.id &&
+      String(req.params.id) !== String(attachment.project_id)
+    ) {
+      req.flash("error", "You are not authorized to access this proposal.");
+      return res.redirect("/admin/project-proposals");
+    }
+
+    const project = {
+      id: attachment.project_id,
+      approval_status: attachment.project_approval_status,
+      approval_stage: attachment.approval_stage,
+    };
+
+    const eligibleStages = getEligibleProjectApprovalStages(req);
+
+    if (
+      project.approval_status !== "pending" ||
+      !eligibleStages.includes(project.approval_stage)
+    ) {
+      req.flash("error", "You are not authorized to access this proposal.");
+      return res.redirect("/admin/project-proposals");
+    }
+
+    const reviewerQueue = await listProjectApprovalQueue(
+      project.approval_stage,
+      req.user.id,
+    );
+
+    if (!reviewerQueue.some((item) => item.id === project.id)) {
+      req.flash(
+        "error",
+        "This proposal is no longer available in your review queue.",
+      );
+      return res.redirect("/admin/project-proposals");
+    }
+
+    const signedUrl = await createProjectSignedUrl(
+      attachment.file_path,
+      attachment.file_name,
+    );
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Serves an image belonging to an approved public project.
+ */
+export async function downloadPublicProjectImage(req, res, next) {
+  try {
+    const project = await getProjectById(req.params.id, {
+      approvedOnly: true,
+    });
+
+    if (!project || !project.image_path) {
+      return res.status(404).render("public/404", {
+        title: "Project image not found",
+        layout: "layouts/public",
+      });
+    }
+
+    const signedUrl = await createProjectSignedUrl(project.image_path);
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Serves an image to an authorized project administrator.
+ * Route access is enforced by requireProjectAccess.
+ */
+export async function downloadAdminProjectImage(req, res, next) {
+  try {
+    const project = await getProjectById(req.params.id);
+
+    if (!project || !project.image_path) {
+      return res.status(404).render("admin/404", {
+        title: "Project image not found",
+        layout: "layouts/app",
+      });
+    }
+
+    const signedUrl = await createProjectSignedUrl(project.image_path);
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Serves a proposal image only to a reviewer currently eligible
+ * for the proposal's approval stage and review queue.
+ */
+export async function downloadProjectProposalImage(req, res, next) {
+  try {
+    const { id } = req.params;
+    const eligibleStages = getEligibleProjectApprovalStages(req);
+    const project = await getProjectById(id);
+
+    if (!project || !project.image_path) {
+      return res.status(404).render("admin/404", {
+        title: "Project proposal image not found",
+        layout: "layouts/app",
+      });
+    }
+
+    if (
+      project.approval_status !== "pending" ||
+      !eligibleStages.includes(project.approval_stage)
+    ) {
+      req.flash("error", "You are not authorized to access this proposal.");
+      return res.redirect("/admin/project-proposals");
+    }
+
+    const reviewerQueue = await listProjectApprovalQueue(
+      project.approval_stage,
+      req.user.id,
+    );
+
+    if (!reviewerQueue.some((item) => item.id === project.id)) {
+      req.flash(
+        "error",
+        "This proposal is no longer available in your review queue.",
+      );
+      return res.redirect("/admin/project-proposals");
+    }
+
+    const signedUrl = await createProjectSignedUrl(project.image_path);
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(signedUrl);
   } catch (err) {
     next(err);
   }

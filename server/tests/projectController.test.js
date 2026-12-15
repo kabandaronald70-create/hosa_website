@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   updateMilestoneStatus: vi.fn(),
   createAttachment: vi.fn(),
   listAttachments: vi.fn(),
+  getAttachmentById: vi.fn(),
   updateProject: vi.fn(),
   deleteProject: vi.fn(),
   listOutreachOfficers: vi.fn(),
@@ -21,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 
   uploadProjectFile: vi.fn(),
   uploadProjectImage: vi.fn(),
+  createProjectSignedUrl: vi.fn(),
+  cleanupProjectFile: vi.fn(),
 
   auditLog: vi.fn(),
   notifyProjectProposalSubmitted: vi.fn(),
@@ -37,6 +40,7 @@ vi.mock("../src/models/projectModel.js", () => ({
   updateMilestoneStatus: mocks.updateMilestoneStatus,
   createAttachment: mocks.createAttachment,
   listAttachments: mocks.listAttachments,
+  getAttachmentById: mocks.getAttachmentById,
   updateProject: mocks.updateProject,
   deleteProject: mocks.deleteProject,
   listOutreachOfficers: mocks.listOutreachOfficers,
@@ -54,6 +58,8 @@ vi.mock("../src/models/financeModel.js", () => ({
 vi.mock("../src/services/projectFileService.js", () => ({
   uploadProjectFile: mocks.uploadProjectFile,
   uploadProjectImage: mocks.uploadProjectImage,
+  createProjectSignedUrl: mocks.createProjectSignedUrl,
+  cleanupProjectFile: mocks.cleanupProjectFile,
 }));
 
 vi.mock("../src/services/auditService.js", () => ({
@@ -70,6 +76,14 @@ import {
   showProjectApprovalQueue,
   showProjectProposalReview,
   actionDecideProjectProposal,
+  actionCreateProject,
+  actionUploadProjectFile,
+  downloadPublicProjectAttachment,
+  downloadAdminProjectAttachment,
+  downloadProjectProposalAttachment,
+  downloadPublicProjectImage,
+  downloadAdminProjectImage,
+  downloadProjectProposalImage,
 } from "../src/controllers/projectController.js";
 
 const project = {
@@ -104,9 +118,11 @@ function createMocks({
     render: vi.fn(),
     redirect: vi.fn(),
     status: vi.fn(),
+    set: vi.fn(),
   };
 
   res.status.mockReturnValue(res);
+  res.set.mockReturnValue(res);
 
   return {
     req,
@@ -711,5 +727,489 @@ describe("Project Controller - Projects Management Dashboard", () => {
 
     expect(next).toHaveBeenCalledWith(error);
     expect(res.render).not.toHaveBeenCalled();
+  });
+});
+
+describe("Project Controller - Upload Cleanup", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mocks.uploadProjectImage.mockResolvedValue("project-image.png");
+    mocks.uploadProjectFile.mockResolvedValue({
+      storagePath: "project-document.pdf",
+      originalName: "project-document.pdf",
+    });
+    mocks.createProject.mockResolvedValue({ id: "new-project-123" });
+    mocks.createAttachment.mockResolvedValue({ id: "attachment-123" });
+  });
+
+  it("cleans up an uploaded project image when project creation fails", async () => {
+    const error = new Error("Project database insert failed");
+    mocks.createProject.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks();
+    req.file = {
+      buffer: Buffer.from("image"),
+      mimetype: "image/png",
+      originalname: "project.png",
+    };
+
+    await actionCreateProject(req, res, next);
+
+    expect(mocks.cleanupProjectFile).toHaveBeenCalledWith("project-image.png");
+    expect(next).toHaveBeenCalledWith(error);
+    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("does not clean up a project image after successful project creation", async () => {
+    const { req, res, next } = createMocks();
+    req.file = {
+      buffer: Buffer.from("image"),
+      mimetype: "image/png",
+      originalname: "project.png",
+    };
+
+    await actionCreateProject(req, res, next);
+
+    expect(mocks.createProject).toHaveBeenCalled();
+    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith("/admin/projects");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("cleans up an uploaded attachment when metadata insertion fails", async () => {
+    const error = new Error("Attachment database insert failed");
+    mocks.createAttachment.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks();
+    req.file = {
+      buffer: Buffer.from("document"),
+      mimetype: "application/pdf",
+      originalname: "project-document.pdf",
+    };
+
+    await actionUploadProjectFile(req, res, next);
+
+    expect(mocks.cleanupProjectFile).toHaveBeenCalledWith(
+      "project-document.pdf",
+    );
+    expect(next).toHaveBeenCalledWith(error);
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("does not clean up an attachment after successful metadata insertion", async () => {
+    const { req, res, next } = createMocks();
+    req.file = {
+      buffer: Buffer.from("document"),
+      mimetype: "application/pdf",
+      originalname: "project-document.pdf",
+    };
+
+    await actionUploadProjectFile(req, res, next);
+
+    expect(mocks.createAttachment).toHaveBeenCalled();
+    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith(
+      `/admin/projects/${project.id}`,
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+describe("Project Controller - Protected Attachment Downloads", () => {
+  const attachment = {
+    id: "attachment-123",
+    project_id: project.id,
+    file_path: "projects/private/report.pdf",
+    file_name: "report.pdf",
+    project_approval_status: "approved",
+    approval_stage: "projects_manager",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAttachmentById.mockResolvedValue(attachment);
+    mocks.createProjectSignedUrl.mockResolvedValue(
+      "https://signed.example/report.pdf",
+    );
+    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+  });
+
+  it("creates a signed URL for an approved public project attachment", async () => {
+    const { req, res, next } = createMocks({
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadPublicProjectAttachment(req, res, next);
+
+    expect(mocks.getAttachmentById).toHaveBeenCalledWith(attachment.id);
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      attachment.file_path,
+      attachment.file_name,
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/report.pdf",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when a public attachment does not exist", async () => {
+    mocks.getAttachmentById.mockResolvedValue(null);
+
+    const { req, res, next } = createMocks({
+      params: { attachmentId: "missing" },
+    });
+
+    await downloadPublicProjectAttachment(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.render).toHaveBeenCalledWith(
+      "public/404",
+      expect.any(Object),
+    );
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies public downloads for projects that are not approved", async () => {
+    mocks.getAttachmentById.mockResolvedValue({
+      ...attachment,
+      project_approval_status: "pending",
+    });
+
+    const { req, res, next } = createMocks({
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadPublicProjectAttachment(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("creates a signed URL for an existing admin attachment", async () => {
+    const { req, res, next } = createMocks({
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadAdminProjectAttachment(req, res, next);
+
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      attachment.file_path,
+      attachment.file_name,
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/report.pdf",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when an admin attachment does not exist", async () => {
+    mocks.getAttachmentById.mockResolvedValue(null);
+
+    const { req, res, next } = createMocks({
+      params: { attachmentId: "missing" },
+    });
+
+    await downloadAdminProjectAttachment(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("allows an eligible reviewer to download an attachment in their queue", async () => {
+    mocks.getAttachmentById.mockResolvedValue({
+      ...attachment,
+      project_approval_status: "pending",
+    });
+
+    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadProjectProposalAttachment(req, res, next);
+
+    expect(mocks.listProjectApprovalQueue).toHaveBeenCalledWith(
+      "projects_manager",
+      req.user.id,
+    );
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      attachment.file_path,
+      attachment.file_name,
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/report.pdf",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies proposal downloads when the URL project does not own the attachment", async () => {
+    mocks.getAttachmentById.mockResolvedValue({
+      ...attachment,
+      project_approval_status: "pending",
+    });
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+      params: {
+        id: "different-project",
+        attachmentId: attachment.id,
+      },
+    });
+
+    await downloadProjectProposalAttachment(req, res, next);
+
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+  it("denies proposal downloads when the reviewer has no eligible role", async () => {
+    mocks.getAttachmentById.mockResolvedValue({
+      ...attachment,
+      project_approval_status: "pending",
+    });
+
+    const { req, res, next } = createMocks({
+      userRoles: ["member"],
+      leadershipRoles: [],
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadProjectProposalAttachment(req, res, next);
+
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies proposal downloads when the project is no longer in the review queue", async () => {
+    mocks.getAttachmentById.mockResolvedValue({
+      ...attachment,
+      project_approval_status: "pending",
+    });
+    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadProjectProposalAttachment(req, res, next);
+
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies proposal downloads after the project has been approved", async () => {
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+      params: { attachmentId: attachment.id },
+    });
+
+    await downloadProjectProposalAttachment(req, res, next);
+
+    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Protected project image routes
+// ---------------------------------------------------------------------------
+
+describe("Project Controller - Protected Project Images", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+  });
+
+  it("serves images only for approved public projects", async () => {
+    const approvedProject = {
+      ...project,
+      approval_status: "approved",
+      image_path: "project-images/project-123.png",
+    };
+
+    mocks.getProjectById.mockResolvedValue(approvedProject);
+    mocks.createProjectSignedUrl.mockResolvedValue(
+      "https://signed.example/project.png",
+    );
+
+    const { req, res, next } = createMocks();
+
+    await downloadPublicProjectImage(req, res, next);
+
+    expect(mocks.getProjectById).toHaveBeenCalledWith(project.id, {
+      approvedOnly: true,
+    });
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      approvedProject.image_path,
+    );
+    expect(res.set).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store",
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/project.png",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when a public project image is unavailable", async () => {
+    mocks.getProjectById.mockResolvedValue(null);
+
+    const { req, res, next } = createMocks();
+
+    await downloadPublicProjectImage(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("serves images to authorized project administrators", async () => {
+    const adminProject = {
+      ...project,
+      image_path: "project-images/project-123.png",
+    };
+
+    mocks.getProjectById.mockResolvedValue(adminProject);
+    mocks.createProjectSignedUrl.mockResolvedValue(
+      "https://signed.example/admin-project.png",
+    );
+
+    const { req, res, next } = createMocks();
+
+    await downloadAdminProjectImage(req, res, next);
+
+    expect(mocks.getProjectById).toHaveBeenCalledWith(project.id);
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      adminProject.image_path,
+    );
+    expect(res.set).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store",
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/admin-project.png",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when an admin project image does not exist", async () => {
+    mocks.getProjectById.mockResolvedValue(null);
+
+    const { req, res, next } = createMocks();
+
+    await downloadAdminProjectImage(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("serves proposal images to eligible reviewers in their current queue", async () => {
+    const pendingProject = {
+      ...project,
+      approval_status: "pending",
+      approval_stage: "projects_manager",
+      image_path: "project-images/proposal-123.png",
+    };
+
+    mocks.getProjectById.mockResolvedValue(pendingProject);
+    mocks.listProjectApprovalQueue.mockResolvedValue([pendingProject]);
+    mocks.createProjectSignedUrl.mockResolvedValue(
+      "https://signed.example/proposal.png",
+    );
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+    });
+
+    await downloadProjectProposalImage(req, res, next);
+
+    expect(mocks.listProjectApprovalQueue).toHaveBeenCalledWith(
+      "projects_manager",
+      req.user.id,
+    );
+    expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
+      pendingProject.image_path,
+    );
+    expect(res.set).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store",
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      "https://signed.example/proposal.png",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies proposal images to reviewers outside the eligible approval stage", async () => {
+    mocks.getProjectById.mockResolvedValue({
+      ...project,
+      approval_status: "pending",
+      approval_stage: "chairperson",
+      image_path: "project-images/proposal-123.png",
+    });
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+    });
+
+    await downloadProjectProposalImage(req, res, next);
+
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies proposal images when the reviewer is no longer in the queue", async () => {
+    mocks.getProjectById.mockResolvedValue({
+      ...project,
+      approval_status: "pending",
+      image_path: "project-images/proposal-123.png",
+    });
+    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+
+    const { req, res, next } = createMocks({
+      leadershipRoles: ["Projects Manager"],
+    });
+
+    await downloadProjectProposalImage(req, res, next);
+
+    expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
+    expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("passes image signing errors to error middleware", async () => {
+    mocks.getProjectById.mockResolvedValue({
+      ...project,
+      approval_status: "approved",
+      image_path: "project-images/project-123.png",
+    });
+
+    const signingError = new Error("Storage signing failed");
+    mocks.createProjectSignedUrl.mockRejectedValue(signingError);
+
+    const { req, res, next } = createMocks();
+
+    await downloadPublicProjectImage(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(signingError);
+    expect(res.redirect).not.toHaveBeenCalled();
   });
 });
