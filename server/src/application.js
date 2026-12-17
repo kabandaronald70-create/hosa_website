@@ -63,6 +63,14 @@ export function createApp() {
   app.use(healthRoutes);
 
   app.use(compression());
+
+  // Serve static assets (styles, fonts, images) from the server/public folder
+  app.use(
+    express.static(path.join(__dirname, "..", "public"), {
+      maxAge: env.isProd ? "1h" : 0,
+    }),
+  );
+
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
@@ -74,13 +82,6 @@ export function createApp() {
   app.use(setCurrentPath);
   app.use(flash);
   app.use(csrf);
-
-  // Serve static assets (styles, fonts, images) from the server/public folder
-  app.use(
-    express.static(path.join(__dirname, "..", "public"), {
-      maxAge: env.isProd ? "1h" : 0,
-    }),
-  );
 
   // EJS views
   app.set("view engine", "ejs");

@@ -9,6 +9,7 @@ vi.mock("../src/config/db.js", () => db);
 
 import {
   listProjectApprovalQueue,
+  isProjectInApprovalQueue,
   getProjectApprovalHistory,
   decideProjectApproval,
 } from "../src/models/projectModel.js";
@@ -70,6 +71,70 @@ describe("Project approval queue", () => {
   });
 });
 
+describe("Project approval eligibility", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns true when the reviewer is eligible for the proposal", async () => {
+    db.query.mockResolvedValueOnce({ rows: [{ eligible: true }] });
+
+    await expect(
+      isProjectInApprovalQueue(
+        "projects_manager",
+        "reviewer-id",
+        "proposal-1",
+      ),
+    ).resolves.toBe(true);
+
+    const [sql, params] = db.query.mock.calls[0];
+
+    expect(sql).toContain("SELECT EXISTS");
+    expect(sql).toContain("p.approval_status = 'pending'");
+    expect(sql).toContain("p.approval_stage = $1");
+    expect(sql).toContain("p.id = $3");
+    expect(sql).toContain("p.created_by IS NULL OR p.created_by <> $2");
+    expect(sql).toContain("project_approval_history");
+    expect(sql).toContain("h.actor_user_id = $2");
+    expect(params).toEqual([
+      "projects_manager",
+      "reviewer-id",
+      "proposal-1",
+    ]);
+  });
+
+  it("returns false when the reviewer is not eligible", async () => {
+    db.query.mockResolvedValueOnce({ rows: [{ eligible: false }] });
+
+    await expect(
+      isProjectInApprovalQueue(
+        "chairperson",
+        "reviewer-id",
+        "proposal-1",
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("does not query for an unsupported approval stage", async () => {
+    await expect(
+      isProjectInApprovalQueue("treasurer", "reviewer-id", "proposal-1"),
+    ).resolves.toBe(false);
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  it("does not query when required identifiers are missing", async () => {
+    await expect(
+      isProjectInApprovalQueue("chairperson", null, "proposal-1"),
+    ).resolves.toBe(false);
+
+    await expect(
+      isProjectInApprovalQueue("chairperson", "reviewer-id", null),
+    ).resolves.toBe(false);
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+});
 describe("Project approval history", () => {
   beforeEach(() => {
     vi.clearAllMocks();

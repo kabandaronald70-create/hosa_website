@@ -9,13 +9,34 @@ export function errorHandler(err, req, res, next) {
   } else if (err && err.code === "LIMIT_UNEXPECTED_FILE") {
     err.status = 400;
     err.message = "Unexpected file field.";
+  } else if (
+    err &&
+    [
+      "LIMIT_FILE_COUNT",
+      "LIMIT_FIELD_COUNT",
+      "LIMIT_PART_COUNT",
+      "LIMIT_FIELD_KEY",
+      "LIMIT_FIELD_VALUE",
+    ].includes(err.code)
+  ) {
+    err.status = 400;
+    err.message = "Too many form fields or uploaded files.";
   }
 
-  const status = err.status || err.statusCode || 500;
+  // Accept only valid HTTP client and server error status codes.
+  const candidateStatus = err.status ?? err.statusCode;
+  const status =
+    Number.isInteger(candidateStatus) &&
+    candidateStatus >= 400 &&
+    candidateStatus <= 599
+      ? candidateStatus
+      : 500;
+
   const isServerError = status >= 500;
 
   if (isServerError) {
-    logger.error({ err, url: req.originalUrl }, "Unhandled error");
+    // req.path excludes query parameters, which may contain sensitive data.
+    logger.error({ err, url: req.path }, "Unhandled error");
   }
 
   // JSON response for API routes

@@ -22,3 +22,5 @@ hosa_backup_*.sql
 
 # Uploads
 server/public/uploads/
+.vercel
+.env*

@@ -22,6 +22,7 @@ import {
   listPublicCompletedExpenseSummaries,
   getPublicExpenseDetailsById,
   listExpenseApprovalHistoryForUser,
+  listExpenseApprovalHistoriesForUser,
   listPublicityExpenses,
   getPublicityExpenseById,
   listPublicityExpenseApprovalHistory,
@@ -1100,6 +1101,78 @@ describe("Regional Outreach expense request management", () => {
     await expect(
       listExpenseApprovalHistoryForUser({
         expenseId: "expense-id",
+      }),
+    ).resolves.toEqual([]);
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+  it("loads approval histories for multiple owned expenses in one query", async () => {
+    const histories = [
+      { id: "history-1", expense_id: "expense-1", action: "submitted" },
+      { id: "history-2", expense_id: "expense-1", action: "approved" },
+      { id: "history-3", expense_id: "expense-2", action: "submitted" },
+    ];
+
+    db.query.mockResolvedValueOnce({ rows: histories });
+
+    await expect(
+      listExpenseApprovalHistoriesForUser({
+        expenseIds: ["expense-1", "expense-2"],
+        requestedBy: "officer-id",
+      }),
+    ).resolves.toEqual(histories);
+
+    expect(db.query).toHaveBeenCalledTimes(1);
+
+    const [sql, params] = db.query.mock.calls[0];
+
+    expect(sql).toContain("h.expense_id = ANY($1::uuid[])");
+    expect(sql).toContain("e.requested_by = $2");
+    expect(sql).toContain("INNER JOIN expenses");
+    expect(sql).toContain("mp.first_name AS actor_first_name");
+    expect(sql).toContain("mp.last_name AS actor_last_name");
+    expect(sql).toContain("ORDER BY h.expense_id, h.created_at ASC, h.id ASC");
+    expect(params).toEqual([
+      ["expense-1", "expense-2"],
+      "officer-id",
+    ]);
+  });
+
+  it("removes duplicate expense IDs before querying batch histories", async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    await listExpenseApprovalHistoriesForUser({
+      expenseIds: ["expense-1", "expense-1", "expense-2"],
+      requestedBy: "officer-id",
+    });
+
+    expect(db.query.mock.calls[0][1]).toEqual([
+      ["expense-1", "expense-2"],
+      "officer-id",
+    ]);
+  });
+
+  it("does not query batch histories when expense IDs are missing or empty", async () => {
+    await expect(
+      listExpenseApprovalHistoriesForUser({
+        requestedBy: "officer-id",
+        expenseIds: [],
+      }),
+    ).resolves.toEqual([]);
+
+    await expect(
+      listExpenseApprovalHistoriesForUser({
+        requestedBy: "officer-id",
+      }),
+    ).resolves.toEqual([]);
+
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  it("does not query batch histories without an owner", async () => {
+    await expect(
+      listExpenseApprovalHistoriesForUser({
+        expenseIds: ["expense-1"],
       }),
     ).resolves.toEqual([]);
 

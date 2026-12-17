@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
-import { createApp } from "../src/app.js";
+import { createApp } from "../src/application.js";
 import { pool } from "../src/config/db.js";
 
 const app = createApp();

@@ -1348,6 +1348,194 @@ export async function addEventSubmissionDocument(
 }
 
 /**
+ * Register a one-time authorization token for a direct browser upload.
+ * The submission lock prevents issuing tokens for submissions that are
+ * no longer editable.
+ */
+export async function createEventSubmissionUploadToken({
+  nonce,
+  submissionId,
+  userId,
+  expiresAt,
+}) {
+  requireValue(nonce, "Upload token nonce");
+  requireValue(submissionId, "Submission ID");
+  requireValue(userId, "User ID");
+  requireValue(expiresAt, "Upload token expiry");
+
+  const expiry = new Date(expiresAt);
+
+  if (Number.isNaN(expiry.getTime()) || expiry <= new Date()) {
+    throw new TypeError("Invalid event submission upload token expiry.");
+  }
+
+  return withTransaction(async (client) => {
+    const { rows: submissionRows } = await client.query(
+      `SELECT id, status
+         FROM event_submissions
+        WHERE id = $1
+          AND submitted_by = $2
+        FOR UPDATE`,
+      [submissionId, userId],
+    );
+
+    const submission = submissionRows[0];
+
+    if (!submission) return null;
+
+    if (!["draft", "changes_requested"].includes(submission.status)) {
+      return {
+        error: "INVALID_STATUS",
+        status: submission.status,
+      };
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO event_submission_upload_tokens (
+         nonce,
+         submission_id,
+         user_id,
+         expires_at
+       )
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (nonce) DO NOTHING
+       RETURNING nonce, expires_at`,
+      [nonce, submissionId, userId, expiry],
+    );
+
+    return rows[0] ?? null;
+  });
+}
+
+/**
+ * Consume a one-time upload token and attach its verified file metadata.
+ * Token consumption and document insertion are atomic.
+ */
+export async function addEventSubmissionDocumentWithUploadToken(
+  submissionId,
+  userId,
+  metadata,
+  nonce,
+) {
+  requireValue(submissionId, "Submission ID");
+  requireValue(userId, "User ID");
+  requireValue(nonce, "Upload token nonce");
+  requireValue(metadata?.storagePath, "Storage path");
+  requireValue(metadata?.originalName, "Original filename");
+  requireValue(metadata?.mimeType, "MIME type");
+  requireValue(metadata?.fileSizeBytes, "File size");
+
+  if (!["poster", "supporting_document"].includes(metadata.documentType)) {
+    throw new TypeError("Invalid event submission document type.");
+  }
+
+  return withTransaction(async (client) => {
+    const { rows: submissionRows } = await client.query(
+      `SELECT id, status
+         FROM event_submissions
+        WHERE id = $1
+          AND submitted_by = $2
+        FOR UPDATE`,
+      [submissionId, userId],
+    );
+
+    const submission = submissionRows[0];
+
+    if (!submission) return null;
+
+    if (!["draft", "changes_requested"].includes(submission.status)) {
+      return {
+        error: "INVALID_STATUS",
+        status: submission.status,
+      };
+    }
+
+    if (metadata.documentType === "supporting_document") {
+      const { rows: countRows } = await client.query(
+        `SELECT COUNT(*)::INTEGER AS document_count
+           FROM event_submission_documents
+          WHERE submission_id = $1
+            AND document_type = 'supporting_document'`,
+        [submissionId],
+      );
+
+      if (countRows[0].document_count >= 3) {
+        return {
+          error: "DOCUMENT_LIMIT_REACHED",
+        };
+      }
+    }
+
+    const { rows: tokenRows } = await client.query(
+      `UPDATE event_submission_upload_tokens
+          SET consumed_at = NOW()
+        WHERE nonce = $1
+          AND submission_id = $2
+          AND user_id = $3
+          AND consumed_at IS NULL
+          AND expires_at > NOW()
+      RETURNING nonce`,
+      [nonce, submissionId, userId],
+    );
+
+    if (!tokenRows[0]) {
+      return {
+        error: "UPLOAD_TOKEN_INVALID",
+      };
+    }
+
+    let replacedStoragePath = null;
+
+    if (metadata.documentType === "poster") {
+      const { rows: existingPosterRows } = await client.query(
+        `DELETE FROM event_submission_documents
+          WHERE submission_id = $1
+            AND document_type = 'poster'
+        RETURNING storage_path`,
+        [submissionId],
+      );
+
+      replacedStoragePath = existingPosterRows[0]?.storage_path ?? null;
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO event_submission_documents (
+         submission_id,
+         uploaded_by,
+         document_type,
+         original_filename,
+         storage_path,
+         mime_type,
+         file_size_bytes
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING
+         id,
+         submission_id,
+         uploaded_by,
+         document_type,
+         original_filename,
+         mime_type,
+         file_size_bytes,
+         created_at`,
+      [
+        submissionId,
+        userId,
+        metadata.documentType,
+        metadata.originalName,
+        metadata.storagePath,
+        metadata.mimeType,
+        metadata.fileSizeBytes,
+      ],
+    );
+
+    return {
+      document: rows[0],
+      replacedStoragePath,
+    };
+  });
+}
+/**
  * Remove an attachment from an owned editable submission.
  * Returns the private storage path so the caller can clean up the object
  * after the database transaction commits.

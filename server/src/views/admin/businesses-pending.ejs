@@ -67,8 +67,12 @@
                     <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
                     <button type="submit" class="btn btn--ghost btn--sm" style="color: var(--danger);">Reject</button>
                   </form>
-                <% } else { %>
+                <% } else if (b.status === 'approved') { %>
                   <span class="badge badge--success" style="margin-right: var(--space-2);">Approved</span>
+                <% } else if (b.status === 'rejected') { %>
+                  <span class="badge badge--danger" style="margin-right: var(--space-2);">Rejected</span>
+                <% } else { %>
+                  <span class="badge badge--muted" style="margin-right: var(--space-2);"><%= b.status %></span>
                 <% } %>
 
                 <!-- Feature Dropdown (only if approved) -->

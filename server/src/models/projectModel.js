@@ -547,6 +547,37 @@ export async function listProjectApprovalQueue(stage, userId) {
   return rows;
 }
 
+/**
+ * Checks whether one reviewer may currently access a specific project proposal.
+ * Avoids loading the entire approval queue for single-proposal authorization.
+ */
+export async function isProjectInApprovalQueue(stage, userId, projectId) {
+  const allowedStages = ["projects_manager", "chairperson", "super_admin"];
+
+  if (!allowedStages.includes(stage) || !userId || !projectId) {
+    return false;
+  }
+
+  const { rows } = await query(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM projects p
+       WHERE p.id = $3
+         AND p.approval_status = 'pending'
+         AND p.approval_stage = $1
+         AND (p.created_by IS NULL OR p.created_by <> $2)
+         AND NOT EXISTS (
+           SELECT 1
+           FROM project_approval_history h
+           WHERE h.project_id = p.id
+             AND h.actor_user_id = $2
+         )
+     ) AS eligible`,
+    [stage, userId, projectId],
+  );
+
+  return Boolean(rows[0]?.eligible);
+}
 export async function getProjectApprovalHistory(projectId) {
   const { rows } = await query(
     `SELECT

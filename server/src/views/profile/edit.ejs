@@ -122,7 +122,7 @@
       <p>Upload a clear photo so other HOSA members can recognise you.</p>
 
       <form action="/dashboard/avatar" method="POST" enctype="multipart/form-data">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
         <label class="profile-file-label" for="profile-avatar-file">
           Choose photo
         </label>
@@ -142,7 +142,7 @@
       <% if (avatar) { %>
         <form action="/dashboard/avatar/delete" method="POST"
               onsubmit="return confirm('Remove your profile photo?');">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
           <button type="submit" class="profile-text-danger">Remove photo</button>
         </form>
       <% } %>

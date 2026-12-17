@@ -1,5 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { PostgresRateLimitStore } from "../middleware/postgresRateLimitStore.js";
 import { requireAuth } from "../middleware/auth.js";
 import {
   showNewStoryForm,
@@ -16,6 +17,10 @@ import {
 } from "../middleware/upload.js";
 import {
   showNewEventSubmissionForm,
+  createMemberEventSubmissionDirect,
+  updateMemberEventSubmissionDirect,
+  signMemberEventSubmissionUpload,
+  completeMemberEventSubmissionUpload,
   createMemberEventSubmission,
   showMemberEventSubmission,
   showEditMemberEventSubmission,
@@ -32,6 +37,7 @@ const submissionLimiter = rateLimit({
   limit: 10,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  store: new PostgresRateLimitStore("submission"),
   skip: () => env.isDev,
   handler: (req, res) => {
     res
@@ -41,6 +47,20 @@ const submissionLimiter = rateLimit({
   },
 });
 
+const eventUploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  store: new PostgresRateLimitStore("event_upload"),
+  skip: () => env.isDev,
+  handler: (req, res) => {
+    res
+      .status(429)
+      .type("text/plain")
+      .send("Too many event file upload requests. Please try again later.");
+  },
+});
 const router = Router();
 
 // All of these live under /dashboard, which is gated by login + membership
@@ -62,6 +82,38 @@ router.post(
   validateEventSubmissionFileSizes,
   csrfCheck,
   createMemberEventSubmission,
+);
+
+router.post(
+  "/dashboard/event-submissions/direct",
+  requireAuth,
+  submissionLimiter,
+  csrfCheck,
+  createMemberEventSubmissionDirect,
+);
+
+router.post(
+  "/dashboard/event-submissions/:id/direct",
+  requireAuth,
+  submissionLimiter,
+  csrfCheck,
+  updateMemberEventSubmissionDirect,
+);
+
+router.post(
+  "/dashboard/event-submissions/:id/uploads/sign",
+  requireAuth,
+  eventUploadLimiter,
+  csrfCheck,
+  signMemberEventSubmissionUpload,
+);
+
+router.post(
+  "/dashboard/event-submissions/:id/uploads/complete",
+  requireAuth,
+  eventUploadLimiter,
+  csrfCheck,
+  completeMemberEventSubmissionUpload,
 );
 
 router.get(

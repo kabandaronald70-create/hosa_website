@@ -8,7 +8,11 @@ import {
   DOCUMENT_ACCESS_LEVELS,
   updateDocumentAccessLevel,
 } from "../models/documentModel.js";
-import { uploadDocumentToStorage } from "../services/documentService.js";
+import {
+  uploadDocumentToStorage,
+  cleanupDocumentFromStorage,
+} from "../services/documentService.js";
+import { env } from "../config/env.js";
 import { auditLog } from "../services/auditService.js";
 import { logger } from "../utils/logger.js";
 import { supabase } from "../config/supabase.js";
@@ -25,7 +29,12 @@ const ALLOWED_MIMES = new Set([
 
 export const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 1,
+    fields: 4,
+    parts: 5,
+  },
   fileFilter(req, file, cb) {
     if (!ALLOWED_MIMES.has(file.mimetype)) {
       const err = new Error("Only PDF and Word documents are allowed.");
@@ -57,7 +66,7 @@ export async function showUploadForm(req, res, next) {
     const documents = await listDocuments();
 
     res.render("super/documents", {
-      title: "Manage Documents — Super Admin",
+      title: "Manage Documents â€” Super Admin",
       layout: "layouts/app",
       documents,
     });
@@ -94,7 +103,7 @@ async function sendDocumentFile(req, res, next, disposition) {
 
     // Only authorized users can reach the Supabase download operation.
     const { data: file, error } = await supabase.storage
-      .from("hosa-documents")
+      .from(env.supabase.documentBucket)
       .download(document.file_path);
 
     if (error) {
@@ -117,9 +126,15 @@ async function sendDocumentFile(req, res, next, disposition) {
       (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
     );
 
+    // Only PDF files are suitable for inline browser previews.
+    const safeDisposition =
+      disposition === "inline" && !/\.pdf$/i.test(fileName)
+        ? "attachment"
+        : disposition;
+
     res.set({
       "Cache-Control": "private, no-store",
-      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodedFileName}`,
+      "Content-Disposition": `${safeDisposition}; filename*=UTF-8''${encodedFileName}`,
       "Content-Type": file.type || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
     });
@@ -163,15 +178,22 @@ export async function handleUpload(req, res, next) {
       req.file.originalname,
     );
 
-    // 2. Save document metadata and its selected access level.
-    const created = await createDocument({
-      title: title.trim(),
-      description: description ? description.trim() : null,
-      fileName: req.file.originalname,
-      filePath: storagePath,
-      uploadedBy: req.user.id,
-      accessLevel,
-    });
+    // 2. Save metadata. Clean up storage only if the database insert fails.
+    let created;
+
+    try {
+      created = await createDocument({
+        title: title.trim(),
+        description: description ? description.trim() : null,
+        fileName: req.file.originalname,
+        filePath: storagePath,
+        uploadedBy: req.user.id,
+        accessLevel,
+      });
+    } catch (databaseError) {
+      await cleanupDocumentFromStorage(storagePath);
+      throw databaseError;
+    }
 
     await auditLog({
       req,

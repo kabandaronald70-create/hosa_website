@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  listRegionalOfficerProjects: vi.fn(),
 
   createExpense: vi.fn(),
   listExpensesSubmittedByUser: vi.fn(),
   listExpenseApprovalHistoryForUser: vi.fn(),
+  listExpenseApprovalHistoriesForUser: vi.fn(),
   updateRegionalExpenseRequest: vi.fn(),
   deleteRegionalExpenseRequest: vi.fn(),
 
@@ -19,7 +21,7 @@ vi.mock("../src/config/db.js", () => ({
 
 vi.mock("../src/models/projectModel.js", () => ({
   createProject: vi.fn(),
-  listRegionalOfficerProjects: vi.fn(),
+  listRegionalOfficerProjects: mocks.listRegionalOfficerProjects,
 }));
 
 vi.mock("../src/services/projectFileService.js", () => ({
@@ -39,6 +41,7 @@ vi.mock("../src/models/financeModel.js", () => ({
   createExpense: mocks.createExpense,
   listExpensesSubmittedByUser: mocks.listExpensesSubmittedByUser,
   listExpenseApprovalHistoryForUser: mocks.listExpenseApprovalHistoryForUser,
+  listExpenseApprovalHistoriesForUser: mocks.listExpenseApprovalHistoriesForUser,
   updateRegionalExpenseRequest: mocks.updateRegionalExpenseRequest,
   deleteRegionalExpenseRequest: mocks.deleteRegionalExpenseRequest,
 }));
@@ -57,6 +60,7 @@ vi.mock("../src/models/regionalModel.js", () => ({
 }));
 
 import {
+  showRegionalDashboard,
   actionSubmitRegionalExpense,
   showEditRegionalExpenseForm,
   actionUpdateRegionalExpense,
@@ -113,6 +117,8 @@ describe("Regional Expense Controller", () => {
 
     mocks.createExpense.mockResolvedValue(expense);
     mocks.listExpensesSubmittedByUser.mockResolvedValue([expense]);
+    mocks.listRegionalOfficerProjects.mockResolvedValue([]);
+    mocks.listExpenseApprovalHistoriesForUser.mockResolvedValue([]);
     mocks.listExpenseApprovalHistoryForUser.mockResolvedValue([]);
 
     mocks.updateRegionalExpenseRequest.mockResolvedValue({
@@ -126,6 +132,73 @@ describe("Regional Expense Controller", () => {
     mocks.auditLog.mockResolvedValue(undefined);
   });
 
+  describe("Regional dashboard", () => {
+    it("loads approval histories in one batch and groups them by expense", async () => {
+      const firstExpense = { ...expense, id: "expense-1" };
+      const secondExpense = { ...expense, id: "expense-2" };
+      const thirdExpense = { ...expense, id: "expense-3" };
+
+      const histories = [
+        { id: "history-1", expense_id: "expense-1", action: "submitted" },
+        { id: "history-2", expense_id: "expense-1", action: "approved" },
+        { id: "history-3", expense_id: "expense-2", action: "submitted" },
+      ];
+
+      mocks.query.mockResolvedValueOnce({
+        rows: [{ office_title: "Outreach Officer (Eastern)" }],
+      });
+      mocks.listRegionalOfficerProjects.mockResolvedValue([]);
+      mocks.listExpensesSubmittedByUser.mockResolvedValue([
+        firstExpense,
+        secondExpense,
+        thirdExpense,
+      ]);
+      mocks.listExpenseApprovalHistoriesForUser.mockResolvedValue(histories);
+
+      const { req, res, next } = createMocks();
+
+      await showRegionalDashboard(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(mocks.listExpenseApprovalHistoriesForUser).toHaveBeenCalledTimes(1);
+      expect(mocks.listExpenseApprovalHistoriesForUser).toHaveBeenCalledWith({
+        expenseIds: ["expense-1", "expense-2", "expense-3"],
+        requestedBy: "officer-123",
+      });
+
+      const [view, data] = res.render.mock.calls[0];
+
+      expect(view).toBe("regional/dashboard");
+      expect(data.expenses).toEqual([
+        { ...firstExpense, approvalHistory: histories.slice(0, 2) },
+        { ...secondExpense, approvalHistory: histories.slice(2, 3) },
+        { ...thirdExpense, approvalHistory: [] },
+      ]);
+      expect(data.region).toBe("Eastern");
+      expect(data.projects).toEqual([]);
+    });
+
+    it("skips the batch history query when there are no submitted expenses", async () => {
+      mocks.query.mockResolvedValueOnce({
+        rows: [{ office_title: "Outreach Officer (Central)" }],
+      });
+      mocks.listRegionalOfficerProjects.mockResolvedValue([]);
+      mocks.listExpensesSubmittedByUser.mockResolvedValue([]);
+
+      const { req, res, next } = createMocks();
+
+      await showRegionalDashboard(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(mocks.listExpenseApprovalHistoriesForUser).not.toHaveBeenCalled();
+
+      const [view, data] = res.render.mock.calls[0];
+
+      expect(view).toBe("regional/dashboard");
+      expect(data.region).toBe("Central");
+      expect(data.expenses).toEqual([]);
+    });
+  });
   describe("Expense submission", () => {
     it("submits an expense using the server-controlled Regional Outreach role", async () => {
       const { req, res, next } = createMocks({

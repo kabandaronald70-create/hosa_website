@@ -1,4 +1,4 @@
-﻿import { query } from "../config/db.js";
+import { query } from "../config/db.js";
 import {
   createProject,
   listRegionalOfficerProjects,
@@ -13,7 +13,7 @@ import { notifyProjectProposalSubmitted } from "../services/notificationsService
 import {
   createExpense,
   listExpensesSubmittedByUser,
-  listExpenseApprovalHistoryForUser,
+  listExpenseApprovalHistoriesForUser,
   updateRegionalExpenseRequest,
   deleteRegionalExpenseRequest,
 } from "../models/financeModel.js";
@@ -98,15 +98,29 @@ export async function showRegionalDashboard(req, res, next) {
       limit: 50,
     });
 
-    const expenses = await Promise.all(
-      submittedExpenses.map(async (expense) => ({
-        ...expense,
-        approvalHistory: await listExpenseApprovalHistoryForUser({
-          expenseId: expense.id,
-          requestedBy: req.user.id,
-        }),
-      })),
-    );
+    let approvalHistories = [];
+
+    if (submittedExpenses.length > 0) {
+      approvalHistories = await listExpenseApprovalHistoriesForUser({
+        expenseIds: submittedExpenses.map((expense) => expense.id),
+        requestedBy: req.user.id,
+      });
+    }
+
+    const historiesByExpenseId = new Map();
+
+    for (const history of approvalHistories) {
+      if (!historiesByExpenseId.has(history.expense_id)) {
+        historiesByExpenseId.set(history.expense_id, []);
+      }
+
+      historiesByExpenseId.get(history.expense_id).push(history);
+    }
+
+    const expenses = submittedExpenses.map((expense) => ({
+      ...expense,
+      approvalHistory: historiesByExpenseId.get(expense.id) || [],
+    }));
 
     const stats = {
       pendingProposals: projects.filter((p) => p.approval_status === "pending")

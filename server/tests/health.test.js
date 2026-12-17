@@ -14,7 +14,7 @@ vi.mock("../src/config/db.js", async (importOriginal) => {
   };
 });
 
-import { createApp } from "../src/app.js";
+import { createApp } from "../src/application.js";
 
 const app = createApp();
 
@@ -35,6 +35,15 @@ describe("Health Check", () => {
     expect(response.body).toHaveProperty("db_check_ms");
     expect(response.body).toHaveProperty("timestamp");
     expect(ping).toHaveBeenCalledOnce();
+  });
+
+  it("serves public static assets with security headers", async () => {
+    const response = await request(app).get("/styles/base.css");
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toMatch(/text\/css/);
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.text.length).toBeGreaterThan(0);
   });
 
   it("returns 503 when the database check returns false", async () => {

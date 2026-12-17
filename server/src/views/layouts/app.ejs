@@ -1,9 +1,11 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="<%= csrfToken %>">
+  <meta name="csrf-header-name" content="<%= csrfHeaderName %>">
+  <meta name="csrf-field-name" content="<%= csrfField %>">
   <title><%= typeof title !== 'undefined' ? title : 'HOSA' %></title>
   
   <link rel="preload" href="/fonts/manrope-400.ttf" as="font" type="font/ttf" crossorigin>
@@ -49,6 +51,9 @@
   <script src="/js/public.js"></script>
   <% if (typeof profileEditPage !== "undefined" && profileEditPage) { %>
     <script src="/js/profile-edit.js" defer></script>
+  <% } %>
+  <% if (typeof eventSubmissionFormPage !== "undefined" && eventSubmissionFormPage) { %>
+    <script src="/js/event-submission-direct-upload.js" defer></script>
   <% } %>
 </body>
 </html>

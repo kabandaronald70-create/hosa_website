@@ -34,6 +34,7 @@ export function csrf(req, res, next) {
   }
   res.locals.csrfToken = req.session.csrfToken;
   res.locals.csrfField = env.csrf.fieldName;
+  res.locals.csrfHeaderName = env.csrf.headerName;
 
   if (SAFE_METHODS.has(req.method)) return next();
 

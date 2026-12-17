@@ -13,19 +13,43 @@ function optional(name, fallback) {
   return v && v.trim() !== "" ? v : fallback;
 }
 
-function toInt(name, fallback) {
-  const v = process.env[name];
-  if (v === undefined || v === "") return fallback;
+function requiredSecret(name) {
+  const value = required(name);
 
-  const n = Number.parseInt(v, 10);
-
-  if (Number.isNaN(n)) {
+  if (value.length < 32) {
     throw new Error(
-      `Environment variable ${name} must be an integer, got: ${v}`,
+      `Environment variable ${name} must contain at least 32 characters.`,
     );
   }
 
-  return n;
+  return value;
+}
+
+function validatedOrigin(name, fallback) {
+  const value = optional(name, fallback);
+  let url;
+
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Environment variable ${name} must be a valid URL origin.`);
+  }
+
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      `Environment variable ${name} must be an HTTP or HTTPS origin without credentials, path, query, or fragment.`,
+    );
+  }
+
+  return url.origin;
 }
 
 function boundedInt(name, fallback, min, max) {
@@ -51,31 +75,60 @@ function boundedInt(name, fallback, min, max) {
 }
 
 const NODE_ENV = optional("NODE_ENV", "development");
+const isVercel = process.env.VERCEL === "1";
+
+const isVercelProduction =
+  isVercel && process.env.VERCEL_ENV === "production";
+
+const vercelPreviewOrigin =
+  isVercel &&
+  process.env.VERCEL_ENV === "preview" &&
+  process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "http://localhost:3000";
+
+if (isVercelProduction) {
+  required("APP_ORIGIN");
+}
+
+if (!["development", "test", "production"].includes(NODE_ENV)) {
+  throw new Error(
+    'Environment variable NODE_ENV must be development, test, or production.',
+  );
+}
 
 export const env = Object.freeze({
   NODE_ENV,
   isProd: NODE_ENV === "production",
   isDev: NODE_ENV !== "production",
 
-  PORT: toInt("PORT", 3000),
-  APP_ORIGIN: optional("APP_ORIGIN", "http://localhost:3000"),
+  isVercel,
+  PORT: boundedInt("PORT", 3000, 1, 65535),
+  APP_ORIGIN: validatedOrigin("APP_ORIGIN", vercelPreviewOrigin),
 
   db: {
     host: optional("PGHOST", "localhost"),
-    port: toInt("PGPORT", 5432),
+    port: boundedInt("PGPORT", 5432, 1, 65535),
     user: optional("PGUSER", "postgres"),
     password: required("PGPASSWORD"),
     database: optional("PGDATABASE", "hosa_dev"),
+    poolMax: boundedInt("PGPOOL_MAX", isVercel ? 1 : 10, 1, 10),
+    sslCa: optional("PGSSL_CA", ""),
   },
 
   session: {
-    secret: required("SESSION_SECRET"),
+    secret: requiredSecret("SESSION_SECRET"),
     name: optional("SESSION_NAME", "hosa.sid"),
-    maxAgeMs: toInt("SESSION_MAX_AGE_MS", 1000 * 60 * 60 * 24 * 7),
+    maxAgeMs: boundedInt(
+      "SESSION_MAX_AGE_MS",
+      1000 * 60 * 60 * 24 * 7,
+      1,
+      1000 * 60 * 60 * 24 * 365,
+    ),
   },
 
   csrf: {
-    secret: required("CSRF_SECRET"),
+    secret: requiredSecret("CSRF_SECRET"),
     cookieName: optional("CSRF_COOKIE_NAME", "hosa.csrf"),
     headerName: optional("CSRF_HEADER_NAME", "x-csrf-token"),
     fieldName: optional("CSRF_FIELD_NAME", "_csrf"),
@@ -85,6 +138,10 @@ export const env = Object.freeze({
     url: required("SUPABASE_URL"),
     serviceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
     avatarBucket: optional("SUPABASE_AVATAR_BUCKET", "avatars"),
+    businessLogoBucket: optional(
+      "SUPABASE_BUSINESS_LOGO_BUCKET",
+      "business-logos",
+    ),
     regionalReportBucket: optional(
       "SUPABASE_REGIONAL_REPORT_BUCKET",
       "regional-reports",
@@ -94,6 +151,7 @@ export const env = Object.freeze({
       "contribution-proofs",
     ),
     projectBucket: optional("SUPABASE_PROJECT_BUCKET", "project-files"),
+    documentBucket: optional("SUPABASE_DOCUMENT_BUCKET", "hosa-documents"),
     eventSubmissionBucket: optional(
       "SUPABASE_EVENT_SUBMISSION_BUCKET",
       "event-submissions",

@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   addEventSubmissionDocument: vi.fn(),
+  addEventSubmissionDocumentWithUploadToken: vi.fn(),
+  createEventSubmissionUploadToken: vi.fn(),
+  createEventSubmissionSignedUpload: vi.fn(),
+  verifyEventSubmissionSignedUpload: vi.fn(),
   createEventSubmissionDraft: vi.fn(),
   getMyEventSubmission: vi.fn(),
   getMyEventSubmissionDocument: vi.fn(),
@@ -23,6 +27,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/models/eventSubmissionModel.js", () => ({
   addEventSubmissionDocument: mocks.addEventSubmissionDocument,
+  addEventSubmissionDocumentWithUploadToken: mocks.addEventSubmissionDocumentWithUploadToken,
+  createEventSubmissionUploadToken: mocks.createEventSubmissionUploadToken,
   createEventSubmissionDraft: mocks.createEventSubmissionDraft,
   getMyEventSubmission: mocks.getMyEventSubmission,
   getMyEventSubmissionDocument: mocks.getMyEventSubmissionDocument,
@@ -42,6 +48,8 @@ vi.mock("../src/validators/eventSubmissionValidators.js", () => ({
 vi.mock("../src/services/eventSubmissionFileService.js", () => ({
   cleanupEventSubmissionFile: mocks.cleanupEventSubmissionFile,
   createEventSubmissionSignedUrl: mocks.createEventSubmissionSignedUrl,
+  createEventSubmissionSignedUpload: mocks.createEventSubmissionSignedUpload,
+  verifyEventSubmissionSignedUpload: mocks.verifyEventSubmissionSignedUpload,
   sanitizeEventSubmissionFilename: mocks.sanitizeEventSubmissionFilename,
   uploadEventSubmissionFile: mocks.uploadEventSubmissionFile,
 }));
@@ -56,6 +64,10 @@ vi.mock("../src/utils/logger.js", () => ({
 
 import {
   createMemberEventSubmission,
+  createMemberEventSubmissionDirect,
+  updateMemberEventSubmissionDirect,
+  signMemberEventSubmissionUpload,
+  completeMemberEventSubmissionUpload,
   downloadMemberEventSubmissionDocument,
   removeMemberEventSubmissionDocument,
   resubmitMemberEventSubmission,
@@ -102,6 +114,7 @@ function request({ body = {}, params = {}, files = {} } = {}) {
 function response() {
   const res = {
     status: vi.fn(),
+    json: vi.fn(),
     render: vi.fn(),
     redirect: vi.fn(),
     type: vi.fn(),
@@ -109,7 +122,7 @@ function response() {
     set: vi.fn(),
   };
 
-  for (const method of ["status", "type", "send", "set", "redirect"]) {
+  for (const method of ["status", "type", "send", "set", "redirect", "json"]) {
     res[method].mockReturnValue(res);
   }
 
@@ -173,6 +186,28 @@ beforeEach(() => {
     status: "resubmitted",
   });
   mocks.addEventSubmissionDocument.mockResolvedValue({
+    document: { id: DOCUMENT_ID },
+    replacedStoragePath: null,
+  });
+  mocks.createEventSubmissionUploadToken.mockResolvedValue({
+    nonce: "44444444-4444-4444-8444-444444444444",
+  });
+  mocks.createEventSubmissionSignedUpload.mockResolvedValue({
+    signedUrl: "https://storage.example/signed-upload",
+    manifest: "signed-upload-manifest",
+    nonce: "44444444-4444-4444-8444-444444444444",
+    expiresAt: 1893456000,
+    expiresIn: 600,
+  });
+  mocks.verifyEventSubmissionSignedUpload.mockResolvedValue({
+    storagePath: STORAGE_PATH,
+    nonce: "44444444-4444-4444-8444-444444444444",
+    originalName: "programme.pdf",
+    mimeType: "application/pdf",
+    fileSizeBytes: 1024,
+    documentType: "supporting_document",
+  });
+  mocks.addEventSubmissionDocumentWithUploadToken.mockResolvedValue({
     document: { id: DOCUMENT_ID },
     replacedStoragePath: null,
   });
@@ -618,5 +653,239 @@ describe("Member event submission controller", () => {
     );
 
     expect(next).toHaveBeenCalledWith(error);
+  });
+  describe("Direct event submission uploads", () => {
+    it("creates a draft and returns its ID as JSON", async () => {
+      const req = request({ body: VALID_FIELDS });
+      const res = response();
+
+      await createMemberEventSubmissionDirect(req, res);
+
+      expect(mocks.createEventSubmissionDraft).toHaveBeenCalledWith(
+        NORMALIZED_FIELDS,
+        USER_ID,
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        submission: { id: SUBMISSION_ID },
+      });
+    });
+
+    it("returns validation errors without creating a draft", async () => {
+      const req = request();
+      const res = response();
+
+      mocks.safeParse.mockReturnValue({
+        success: false,
+        error: { issues: [] },
+      });
+
+      await createMemberEventSubmissionDirect(req, res);
+
+      expect(mocks.createEventSubmissionDraft).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalled();
+    });
+
+    it("updates an owned editable draft", async () => {
+      const req = request({ body: VALID_FIELDS });
+      const res = response();
+
+      await updateMemberEventSubmissionDirect(req, res);
+
+      expect(mocks.getMyEventSubmission).toHaveBeenCalledWith(
+        SUBMISSION_ID,
+        USER_ID,
+      );
+      expect(mocks.updateEventSubmissionDraft).toHaveBeenCalledWith(
+        SUBMISSION_ID,
+        USER_ID,
+        NORMALIZED_FIELDS,
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({
+        submission: { id: SUBMISSION_ID },
+      });
+    });
+
+    it("does not update a submission that the member does not own", async () => {
+      const req = request({ body: VALID_FIELDS });
+      const res = response();
+
+      mocks.getMyEventSubmission.mockResolvedValue(null);
+
+      await updateMemberEventSubmissionDirect(req, res);
+
+      expect(mocks.updateEventSubmissionDraft).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
+
+    it("creates a signed upload and registers its one-time token", async () => {
+      const req = request({
+        body: {
+          originalName: "programme.pdf",
+          documentType: "supporting_document",
+          fileSizeBytes: 1024,
+        },
+      });
+      const res = response();
+
+      await signMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.createEventSubmissionSignedUpload).toHaveBeenCalledWith({
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+        originalName: "programme.pdf",
+        documentType: "supporting_document",
+        fileSizeBytes: 1024,
+      });
+
+      expect(mocks.createEventSubmissionUploadToken).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nonce: "44444444-4444-4444-8444-444444444444",
+          submissionId: SUBMISSION_ID,
+          userId: USER_ID,
+        }),
+      );
+
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          signedUrl: "https://storage.example/signed-upload",
+          manifest: "signed-upload-manifest",
+          expiresIn: 600,
+        }),
+      );
+    });
+
+    it("rejects invalid upload metadata before issuing a signed URL", async () => {
+      const req = request({
+        body: {
+          originalName: "",
+          documentType: "unknown",
+          fileSizeBytes: -1,
+        },
+      });
+      const res = response();
+
+      await signMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.createEventSubmissionSignedUpload).not.toHaveBeenCalled();
+      expect(mocks.createEventSubmissionUploadToken).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it("does not return a signed URL if token registration fails", async () => {
+      const req = request({
+        body: {
+          originalName: "programme.pdf",
+          documentType: "supporting_document",
+          fileSizeBytes: 1024,
+        },
+      });
+      const res = response();
+
+      mocks.createEventSubmissionUploadToken.mockResolvedValue({
+        error: "INVALID_STATUS",
+      });
+
+      await signMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.createEventSubmissionSignedUpload).toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).not.toHaveBeenCalledWith(
+        expect.objectContaining({ signedUrl: expect.any(String) }),
+      );
+    });
+
+    it("verifies an uploaded object and attaches it using its one-time token", async () => {
+      const req = request({
+        body: { manifest: "signed-upload-manifest" },
+      });
+      const res = response();
+
+      await completeMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.verifyEventSubmissionSignedUpload).toHaveBeenCalledWith({
+        manifest: "signed-upload-manifest",
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      });
+
+      expect(mocks.addEventSubmissionDocumentWithUploadToken).toHaveBeenCalledWith(
+        SUBMISSION_ID,
+        USER_ID,
+        {
+          storagePath: STORAGE_PATH,
+          originalName: "programme.pdf",
+          mimeType: "application/pdf",
+          fileSizeBytes: 1024,
+          documentType: "supporting_document",
+        },
+        "44444444-4444-4444-8444-444444444444",
+      );
+
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        document: { id: DOCUMENT_ID },
+      });
+    });
+
+    it("cleans up the verified object when the one-time token is invalid", async () => {
+      const req = request({
+        body: { manifest: "signed-upload-manifest" },
+      });
+      const res = response();
+
+      mocks.addEventSubmissionDocumentWithUploadToken.mockResolvedValue({
+        error: "UPLOAD_TOKEN_INVALID",
+      });
+
+      await completeMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.cleanupEventSubmissionFile).toHaveBeenCalledWith(
+        STORAGE_PATH,
+      );
+      expect(res.status).toHaveBeenCalled();
+    });
+
+    it("does not trust or clean up a client-supplied storage path when verification fails", async () => {
+      const req = request({
+        body: {
+          manifest: "invalid-manifest",
+          storagePath: "another-member/private-file.pdf",
+        },
+      });
+      const res = response();
+
+      mocks.verifyEventSubmissionSignedUpload.mockRejectedValue(
+        Object.assign(new Error("Invalid manifest"), {
+          status: 400,
+          code: "INVALID_UPLOAD_MANIFEST",
+        }),
+      );
+
+      await completeMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.addEventSubmissionDocumentWithUploadToken).not.toHaveBeenCalled();
+      expect(mocks.cleanupEventSubmissionFile).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it("does not complete an upload when the submission is no longer editable", async () => {
+      const req = request({
+        body: { manifest: "signed-upload-manifest" },
+      });
+      const res = response();
+
+      mocks.getMyEventSubmission.mockResolvedValue(
+        submission({ status: "submitted" }),
+      );
+
+      await completeMemberEventSubmissionUpload(req, res);
+
+      expect(mocks.verifyEventSubmissionSignedUpload).not.toHaveBeenCalled();
+      expect(mocks.addEventSubmissionDocumentWithUploadToken).not.toHaveBeenCalled();
+    });
   });
 });

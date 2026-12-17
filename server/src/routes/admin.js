@@ -119,9 +119,7 @@ import {
   actionExportSingleExpense,
 } from "../controllers/financeController.js";
 
-import {
-  downloadEventSubmissionSupportingDocumentForReviewer,
-} from "../controllers/eventSubmissionDocumentController.js";
+import { downloadEventSubmissionSupportingDocumentForReviewer } from "../controllers/eventSubmissionDocumentController.js";
 
 import {
   showEventSubmissionReviewQueue,
@@ -162,13 +160,13 @@ router.use("/admin", (req, res, next) => {
     req.path.startsWith("/event-submissions/");
 
   const isPublicityRoute =
-    req.path === "/publicity" ||
-    req.path.startsWith("/publicity/");
+    req.path === "/publicity" || req.path.startsWith("/publicity/");
 
-  const isPublicityContentRoute =
-    ["/events", "/announcements", "/campaigns"].some(
-      (base) => req.path === base || req.path.startsWith(`${base}/`),
-    );
+  const isPublicityContentRoute = [
+    "/events",
+    "/announcements",
+    "/campaigns",
+  ].some((base) => req.path === base || req.path.startsWith(`${base}/`));
 
   if (
     isRegionalReportsRoute ||
@@ -184,6 +182,9 @@ router.use("/admin", (req, res, next) => {
 
   return requireRole("admin", "super_admin", "moderator")(req, res, next);
 });
+
+// Admin overview
+router.get("/admin", showAdminOverview);
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -257,13 +258,48 @@ router.post(
 // Events
 // ---------------------------------------------------------------------------
 
-router.get("/admin/events", requireAuth, requirePublicityDashboardAccess, showEventsList);
-router.get("/admin/events/new", requireAuth, requirePublicityDashboardAccess, showNewEventForm);
-router.post("/admin/events/new", requireAuth, requirePublicityDashboardAccess, actionCreateEvent);
-router.get("/admin/events/:id", requireAuth, requirePublicityDashboardAccess, showEventDetail);
-router.get("/admin/events/:id/edit", requireAuth, requirePublicityDashboardAccess, showEditEventForm);
-router.post("/admin/events/:id/update", requireAuth, requirePublicityDashboardAccess, actionUpdateEvent);
-router.post("/admin/events/:id/status", requireAuth, requirePublicityDashboardAccess, actionSetEventStatus);
+router.get(
+  "/admin/events",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showEventsList,
+);
+router.get(
+  "/admin/events/new",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showNewEventForm,
+);
+router.post(
+  "/admin/events/new",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionCreateEvent,
+);
+router.get(
+  "/admin/events/:id",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showEventDetail,
+);
+router.get(
+  "/admin/events/:id/edit",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showEditEventForm,
+);
+router.post(
+  "/admin/events/:id/update",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionUpdateEvent,
+);
+router.post(
+  "/admin/events/:id/status",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionSetEventStatus,
+);
 
 router.get(
   "/admin/events/:eventId/attendance",
@@ -291,9 +327,24 @@ router.get("/admin/audit/:id", showAuditDetail);
 // Announcements
 // ---------------------------------------------------------------------------
 
-router.get("/admin/announcements", requireAuth, requirePublicityDashboardAccess, showAdminAnnouncements);
-router.post("/admin/announcements", requireAuth, requirePublicityDashboardAccess, submitAnnouncement);
-router.post("/admin/announcements/:id/delete", requireAuth, requirePublicityDashboardAccess, removeAnnouncement);
+router.get(
+  "/admin/announcements",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showAdminAnnouncements,
+);
+router.post(
+  "/admin/announcements",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  submitAnnouncement,
+);
+router.post(
+  "/admin/announcements/:id/delete",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  removeAnnouncement,
+);
 
 // ---------------------------------------------------------------------------
 // Reports
@@ -374,11 +425,36 @@ router.post(
 // Campaigns
 // ---------------------------------------------------------------------------
 
-router.get("/admin/campaigns", requireAuth, requirePublicityDashboardAccess, showAdminCampaigns);
-router.post("/admin/campaigns", requireAuth, requirePublicityDashboardAccess, actionCreateCampaign);
-router.post("/admin/campaigns/toggle-business", requireAuth, requirePublicityDashboardAccess, actionToggleCampaignBusiness);
-router.post("/admin/campaigns/:id/update", requireAuth, requirePublicityDashboardAccess, actionUpdateCampaign);
-router.post("/admin/campaigns/:id/delete", requireAuth, requirePublicityDashboardAccess, actionDeleteCampaign);
+router.get(
+  "/admin/campaigns",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  showAdminCampaigns,
+);
+router.post(
+  "/admin/campaigns",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionCreateCampaign,
+);
+router.post(
+  "/admin/campaigns/toggle-business",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionToggleCampaignBusiness,
+);
+router.post(
+  "/admin/campaigns/:id/update",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionUpdateCampaign,
+);
+router.post(
+  "/admin/campaigns/:id/delete",
+  requireAuth,
+  requirePublicityDashboardAccess,
+  actionDeleteCampaign,
+);
 
 // ---------------------------------------------------------------------------
 // Financial Management

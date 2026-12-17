@@ -38,6 +38,7 @@ vi.mock("../src/models/financeModel.js", () => ({
   createExpense: vi.fn(),
   listExpensesSubmittedByUser: vi.fn(),
   listExpenseApprovalHistoryForUser: vi.fn(),
+  listExpenseApprovalHistoriesForUser: vi.fn(),
   updateRegionalExpenseRequest: vi.fn(),
   deleteRegionalExpenseRequest: vi.fn(),
 }));

@@ -101,11 +101,21 @@ const protectedRoutes = [
 
 function findRoute(method, path) {
   return router.stack.find(
-    (layer) =>
-      layer.route?.path === path &&
-      layer.route.methods[method],
+    (layer) => layer.route?.path === path && layer.route.methods[method],
   );
 }
+
+describe("Admin overview route", () => {
+  it("registers the admin overview with the existing role protection", () => {
+    const layer = findRoute("get", "/admin");
+
+    expect(layer).toBeDefined();
+
+    const names = layer.route.stack.map((middleware) => middleware.name);
+
+    expect(names.at(-1)).toBe("showAdminOverview");
+  });
+});
 
 describe("Publicity management routes", () => {
   it("places the expense request back button to the left of its heading", () => {
@@ -143,12 +153,9 @@ describe("Publicity management routes", () => {
     },
   );
 
-  it.each(protectedRoutes)(
-    "registers $method $path",
-    ({ method, path }) => {
-      expect(findRoute(method, path)).toBeDefined();
-    },
-  );
+  it.each(protectedRoutes)("registers $method $path", ({ method, path }) => {
+    expect(findRoute(method, path)).toBeDefined();
+  });
 
   it.each(protectedRoutes)(
     "$method $path requires authentication and Publicity dashboard access",
@@ -157,9 +164,7 @@ describe("Publicity management routes", () => {
 
       expect(layer).toBeDefined();
 
-      const names = layer.route.stack.map(
-        (middleware) => middleware.name,
-      );
+      const names = layer.route.stack.map((middleware) => middleware.name);
 
       expect(names[0]).toBe("requireAuth");
       expect(names[1]).toBe("requirePublicityDashboardAccess");
@@ -172,9 +177,7 @@ describe("Publicity management routes", () => {
 
     expect(layer).toBeDefined();
 
-    const names = layer.route.stack.map(
-      (middleware) => middleware.name,
-    );
+    const names = layer.route.stack.map((middleware) => middleware.name);
 
     expect(names).toEqual([
       "requireAuth",
@@ -188,9 +191,7 @@ describe("Publicity management routes", () => {
 
     expect(layer).toBeDefined();
 
-    const names = layer.route.stack.map(
-      (middleware) => middleware.name,
-    );
+    const names = layer.route.stack.map((middleware) => middleware.name);
 
     expect(names).toEqual([
       "requireAuth",
@@ -201,16 +202,11 @@ describe("Publicity management routes", () => {
   });
 
   it("restricts Publicity expense details and history to the Publicity appointee", () => {
-    const layer = findRoute(
-      "get",
-      "/admin/publicity/expenses/:id",
-    );
+    const layer = findRoute("get", "/admin/publicity/expenses/:id");
 
     expect(layer).toBeDefined();
 
-    const names = layer.route.stack.map(
-      (middleware) => middleware.name,
-    );
+    const names = layer.route.stack.map((middleware) => middleware.name);
 
     expect(names).toEqual([
       "requireAuth",
@@ -219,16 +215,11 @@ describe("Publicity management routes", () => {
     ]);
   });
   it("preserves the existing finance expense submission route", () => {
-    const layer = findRoute(
-      "post",
-      "/admin/finance/expenses",
-    );
+    const layer = findRoute("post", "/admin/finance/expenses");
 
     expect(layer).toBeDefined();
 
-    const names = layer.route.stack.map(
-      (middleware) => middleware.name,
-    );
+    const names = layer.route.stack.map((middleware) => middleware.name);
 
     expect(names).toContain("requireAuth");
     expect(names).toContain("requireExpenseWorkflowAccess");
@@ -236,16 +227,11 @@ describe("Publicity management routes", () => {
   });
 
   it("preserves the existing finance expense approval route", () => {
-    const layer = findRoute(
-      "post",
-      "/admin/finance/expenses/:id/status",
-    );
+    const layer = findRoute("post", "/admin/finance/expenses/:id/status");
 
     expect(layer).toBeDefined();
 
-    const names = layer.route.stack.map(
-      (middleware) => middleware.name,
-    );
+    const names = layer.route.stack.map((middleware) => middleware.name);
 
     expect(names).toContain("requireAuth");
     expect(names).toContain("requireExpenseWorkflowAccess");

@@ -496,6 +496,51 @@ export async function listExpenseApprovalHistoryForUser({
 }
 
 /**
+ * Returns approval histories for multiple expenses owned by one requesting user.
+ * Ownership is enforced in SQL, and results are ordered chronologically per expense.
+ */
+export async function listExpenseApprovalHistoriesForUser({
+  expenseIds,
+  requestedBy,
+} = {}) {
+  if (!Array.isArray(expenseIds) || expenseIds.length === 0 || !requestedBy) {
+    return [];
+  }
+
+  const safeExpenseIds = [...new Set(
+    expenseIds.filter((id) => typeof id === "string" && id.trim()),
+  )];
+
+  if (safeExpenseIds.length === 0) {
+    return [];
+  }
+
+  const { rows } = await query(
+    `SELECT
+        h.id,
+        h.expense_id,
+        h.actor_role,
+        h.action,
+        h.comments,
+        h.created_at,
+        mp.first_name AS actor_first_name,
+        mp.last_name AS actor_last_name
+     FROM expense_approval_history h
+     INNER JOIN expenses e
+       ON e.id = h.expense_id
+     LEFT JOIN member_profiles mp
+       ON mp.user_id = h.actor_user_id
+     WHERE h.expense_id = ANY($1::uuid[])
+       AND e.requested_by = $2
+     ORDER BY h.expense_id, h.created_at ASC, h.id ASC
+`,
+    [safeExpenseIds, requestedBy],
+  );
+
+  return rows;
+}
+
+/**
  * Lists expense requests submitted by the Publicity office.
  * Only safe, office-scoped information is returned.
  */

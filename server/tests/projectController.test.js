@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   listOutreachOfficers: vi.fn(),
   updateFundsRaised: vi.fn(),
   listProjectApprovalQueue: vi.fn(),
+  isProjectInApprovalQueue: vi.fn(),
   getProjectApprovalHistory: vi.fn(),
   decideProjectApproval: vi.fn(),
   listRegionalExpensesForProjectsManagerReview: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("../src/models/projectModel.js", () => ({
   listOutreachOfficers: mocks.listOutreachOfficers,
   updateFundsRaised: mocks.updateFundsRaised,
   listProjectApprovalQueue: mocks.listProjectApprovalQueue,
+  isProjectInApprovalQueue: mocks.isProjectInApprovalQueue,
   getProjectApprovalHistory: mocks.getProjectApprovalHistory,
   decideProjectApproval: mocks.decideProjectApproval,
 }));
@@ -226,7 +228,7 @@ describe("Project Controller - Proposal Review", () => {
 
     mocks.getProjectById.mockResolvedValue(project);
 
-    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
 
     mocks.getProjectApprovalHistory.mockResolvedValue([]);
   });
@@ -248,9 +250,10 @@ describe("Project Controller - Proposal Review", () => {
 
     expect(mocks.getProjectById).toHaveBeenCalledWith(project.id);
 
-    expect(mocks.listProjectApprovalQueue).toHaveBeenCalledWith(
+    expect(mocks.isProjectInApprovalQueue).toHaveBeenCalledWith(
       "projects_manager",
       "reviewer-id",
+      project.id,
     );
 
     expect(mocks.getProjectApprovalHistory).toHaveBeenCalledWith(project.id);
@@ -283,7 +286,7 @@ describe("Project Controller - Proposal Review", () => {
       }),
     );
 
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -303,12 +306,12 @@ describe("Project Controller - Proposal Review", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
   it("prevents a reviewer who already participated from reopening the proposal", async () => {
-    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(false);
 
     const { req, res, next } = createMocks();
 
@@ -331,7 +334,7 @@ describe("Project Controller - Proposal Decisions", () => {
 
     mocks.getProjectById.mockResolvedValue(project);
 
-    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
 
     mocks.decideProjectApproval.mockResolvedValue({
       ok: true,
@@ -504,12 +507,7 @@ describe("Project Controller - Proposal Decisions", () => {
       approval_stage: "super_admin",
     });
 
-    mocks.listProjectApprovalQueue.mockResolvedValue([
-      {
-        ...project,
-        approval_stage: "super_admin",
-      },
-    ]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
 
     mocks.decideProjectApproval.mockResolvedValue({
       ok: true,
@@ -551,7 +549,7 @@ describe("Project Controller - Proposal Decisions", () => {
   });
 
   it("does not make a decision when the reviewer is not in the approval queue", async () => {
-    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(false);
 
     const { req, res, next } = createMocks();
 
@@ -833,7 +831,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
     mocks.createProjectSignedUrl.mockResolvedValue(
       "https://signed.example/report.pdf",
     );
-    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
   });
 
   it("creates a signed URL for an approved public project attachment", async () => {
@@ -926,7 +924,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
       project_approval_status: "pending",
     });
 
-    mocks.listProjectApprovalQueue.mockResolvedValue([project]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
 
     const { req, res, next } = createMocks({
       leadershipRoles: ["Projects Manager"],
@@ -935,9 +933,10 @@ describe("Project Controller - Protected Attachment Downloads", () => {
 
     await downloadProjectProposalAttachment(req, res, next);
 
-    expect(mocks.listProjectApprovalQueue).toHaveBeenCalledWith(
+    expect(mocks.isProjectInApprovalQueue).toHaveBeenCalledWith(
       "projects_manager",
       req.user.id,
+      attachment.project_id,
     );
     expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
       attachment.file_path,
@@ -966,7 +965,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
     await downloadProjectProposalAttachment(req, res, next);
 
     expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -985,7 +984,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
     await downloadProjectProposalAttachment(req, res, next);
 
     expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -995,7 +994,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
       ...attachment,
       project_approval_status: "pending",
     });
-    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(false);
 
     const { req, res, next } = createMocks({
       leadershipRoles: ["Projects Manager"],
@@ -1017,7 +1016,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
 
     await downloadProjectProposalAttachment(req, res, next);
 
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
     expect(next).not.toHaveBeenCalled();
@@ -1031,7 +1030,7 @@ describe("Project Controller - Protected Attachment Downloads", () => {
 describe("Project Controller - Protected Project Images", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(false);
   });
 
   it("serves images only for approved public projects", async () => {
@@ -1128,7 +1127,7 @@ describe("Project Controller - Protected Project Images", () => {
     };
 
     mocks.getProjectById.mockResolvedValue(pendingProject);
-    mocks.listProjectApprovalQueue.mockResolvedValue([pendingProject]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(true);
     mocks.createProjectSignedUrl.mockResolvedValue(
       "https://signed.example/proposal.png",
     );
@@ -1139,9 +1138,10 @@ describe("Project Controller - Protected Project Images", () => {
 
     await downloadProjectProposalImage(req, res, next);
 
-    expect(mocks.listProjectApprovalQueue).toHaveBeenCalledWith(
+    expect(mocks.isProjectInApprovalQueue).toHaveBeenCalledWith(
       "projects_manager",
       req.user.id,
+      pendingProject.id,
     );
     expect(mocks.createProjectSignedUrl).toHaveBeenCalledWith(
       pendingProject.image_path,
@@ -1171,7 +1171,7 @@ describe("Project Controller - Protected Project Images", () => {
     await downloadProjectProposalImage(req, res, next);
 
     expect(res.redirect).toHaveBeenCalledWith("/admin/project-proposals");
-    expect(mocks.listProjectApprovalQueue).not.toHaveBeenCalled();
+    expect(mocks.isProjectInApprovalQueue).not.toHaveBeenCalled();
     expect(mocks.createProjectSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -1182,7 +1182,7 @@ describe("Project Controller - Protected Project Images", () => {
       approval_status: "pending",
       image_path: "project-images/proposal-123.png",
     });
-    mocks.listProjectApprovalQueue.mockResolvedValue([]);
+    mocks.isProjectInApprovalQueue.mockResolvedValue(false);
 
     const { req, res, next } = createMocks({
       leadershipRoles: ["Projects Manager"],

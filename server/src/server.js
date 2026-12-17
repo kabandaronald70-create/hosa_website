@@ -1,7 +1,7 @@
 import http from "node:http";
 import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
-import { createApp } from "./app.js";
+import { createApp } from "./application.js";
 import { shutdownPool, ping } from "./config/db.js";
 
 async function start() {

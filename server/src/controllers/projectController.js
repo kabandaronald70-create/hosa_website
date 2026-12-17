@@ -14,6 +14,7 @@ import {
   listOutreachOfficers,
   updateFundsRaised,
   listProjectApprovalQueue,
+  isProjectInApprovalQueue,
   getProjectApprovalHistory,
   decideProjectApproval,
 } from "../models/projectModel.js";
@@ -534,12 +535,13 @@ export async function showProjectProposalReview(req, res, next) {
     }
 
     // The queue also excludes reviewers who already participated.
-    const reviewerQueue = await listProjectApprovalQueue(
+    const isEligible = await isProjectInApprovalQueue(
       project.approval_stage,
       req.user.id,
+      project.id,
     );
 
-    if (!reviewerQueue.some((item) => item.id === project.id)) {
+    if (!isEligible) {
       req.flash(
         "error",
         "You have already participated in this proposal's approval process or it is no longer available.",
@@ -652,12 +654,13 @@ export async function downloadProjectProposalAttachment(req, res, next) {
       return res.redirect("/admin/project-proposals");
     }
 
-    const reviewerQueue = await listProjectApprovalQueue(
+    const isEligible = await isProjectInApprovalQueue(
       project.approval_stage,
       req.user.id,
+      project.id,
     );
 
-    if (!reviewerQueue.some((item) => item.id === project.id)) {
+    if (!isEligible) {
       req.flash(
         "error",
         "This proposal is no longer available in your review queue.",
@@ -749,12 +752,13 @@ export async function downloadProjectProposalImage(req, res, next) {
       return res.redirect("/admin/project-proposals");
     }
 
-    const reviewerQueue = await listProjectApprovalQueue(
+    const isEligible = await isProjectInApprovalQueue(
       project.approval_stage,
       req.user.id,
+      project.id,
     );
 
-    if (!reviewerQueue.some((item) => item.id === project.id)) {
+    if (!isEligible) {
       req.flash(
         "error",
         "This proposal is no longer available in your review queue.",
@@ -813,13 +817,14 @@ export async function actionDecideProjectProposal(req, res, next) {
       return res.redirect("/admin/project-proposals");
     }
 
-    // Confirm that this reviewer has not already participated.
-    const reviewerQueue = await listProjectApprovalQueue(
+    // Confirm eligibility without loading the entire approval queue.
+    const isEligible = await isProjectInApprovalQueue(
       project.approval_stage,
       req.user.id,
+      project.id,
     );
 
-    if (!reviewerQueue.some((item) => item.id === project.id)) {
+    if (!isEligible) {
       req.flash(
         "error",
         "You have already participated in this proposal's approval process or it is no longer available.",

@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+﻿import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import CFB from "cfb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   createSignedUrl: vi.fn(),
   remove: vi.fn(),
+  createSignedUploadUrl: vi.fn(),
+  info: vi.fn(),
+  download: vi.fn(),
   fileTypeFromBuffer: vi.fn(),
   zipFromBuffer: vi.fn(),
   loggerError: vi.fn(),
@@ -27,6 +30,9 @@ vi.mock("../src/config/env.js", () => ({
     supabase: {
       eventSubmissionBucket: "event-submissions",
       signedUrlTtlSeconds: 60,
+    },
+    csrf: {
+      secret: "test-csrf-secret-that-is-at-least-32-characters-long",
     },
   },
 }));
@@ -51,6 +57,9 @@ vi.mock("../src/utils/logger.js", () => ({
 import {
   uploadEventSubmissionFile,
   createEventSubmissionSignedUrl,
+  createEventSubmissionSignedUpload,
+  verifyEventSubmissionSignedUpload,
+  EVENT_UPLOAD_MANIFEST_TTL_SECONDS,
   removeEventSubmissionFile,
   cleanupEventSubmissionFile,
   sanitizeEventSubmissionFilename,
@@ -198,6 +207,9 @@ describe("Event Submission File Service", () => {
     mocks.from.mockReturnValue({
       upload: mocks.upload,
       createSignedUrl: mocks.createSignedUrl,
+      createSignedUploadUrl: mocks.createSignedUploadUrl,
+      info: mocks.info,
+      download: mocks.download,
       remove: mocks.remove,
     });
 
@@ -211,6 +223,25 @@ describe("Event Submission File Service", () => {
     });
 
     mocks.remove.mockResolvedValue({ error: null });
+
+    mocks.createSignedUploadUrl.mockResolvedValue({
+      data: {
+        signedUrl: "https://example.com/storage/upload",
+        token: "signed-upload-token",
+        path: `${SUBMISSION_ID}/test.upload`,
+      },
+      error: null,
+    });
+
+    mocks.info.mockResolvedValue({
+      data: { size: 17 },
+      error: null,
+    });
+
+    mocks.download.mockResolvedValue({
+      data: new Blob(["test file content"], { type: "image/jpeg" }),
+      error: null,
+    });
 
     mocks.fileTypeFromBuffer.mockResolvedValue({
       mime: "image/jpeg",
@@ -1195,4 +1226,353 @@ describe("Event Submission File Service", () => {
       ).toBe("event-document");
     });
   });
+
+describe("Direct Event Submission Uploads", () => {
+  const uploadArguments = {
+    submissionId: SUBMISSION_ID,
+    userId: USER_ID,
+    originalName: "event-poster.jpg",
+    documentType: "poster",
+    fileSizeBytes: 17,
+  };
+
+  async function createManifest(overrides = {}) {
+    const result = await createEventSubmissionSignedUpload({
+      ...uploadArguments,
+      ...overrides,
+    });
+
+    return result;
+  }
+
+  it("creates a signed upload URL and authenticated manifest", async () => {
+    const result = await createManifest();
+
+    expect(result.signedUrl).toBe("https://example.com/storage/upload");
+    expect(result.manifest).toEqual(expect.any(String));
+    expect(result.storagePath).toMatch(
+      new RegExp(`^${SUBMISSION_ID}/[0-9a-f-]+\\.upload$`),
+    );
+    expect(result.expiresIn).toBe(EVENT_UPLOAD_MANIFEST_TTL_SECONDS);
+
+    expect(mocks.createSignedUploadUrl).toHaveBeenCalledWith(
+      result.storagePath,
+      { upsert: false },
+    );
+  });
+
+  it("rejects invalid submission and member IDs", async () => {
+    await expect(
+      createManifest({ submissionId: "invalid" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_UPLOAD_OWNER",
+    });
+
+    await expect(
+      createManifest({ userId: "invalid" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_UPLOAD_OWNER",
+    });
+  });
+
+  it("rejects unsupported document categories", async () => {
+    await expect(
+      createManifest({ documentType: "executable" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_DOCUMENT_TYPE",
+    });
+  });
+
+  it("rejects invalid file sizes", async () => {
+    await expect(
+      createManifest({ fileSizeBytes: 0 }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_FILE_SIZE",
+    });
+
+    await expect(
+      createManifest({ fileSizeBytes: 1.5 }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_FILE_SIZE",
+    });
+  });
+
+  it("enforces the poster size limit before requesting a signed URL", async () => {
+    await expect(
+      createManifest({
+        fileSizeBytes: MAX_EVENT_POSTER_BYTES + 1,
+      }),
+    ).rejects.toMatchObject({
+      status: 413,
+      code: "POSTER_TOO_LARGE",
+    });
+
+    expect(mocks.createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("enforces the supporting document size limit", async () => {
+    await expect(
+      createManifest({
+        documentType: "supporting_document",
+        fileSizeBytes: MAX_EVENT_SUPPORTING_DOCUMENT_BYTES + 1,
+      }),
+    ).rejects.toMatchObject({
+      status: 413,
+      code: "DOCUMENT_TOO_LARGE",
+    });
+  });
+
+  it("handles Supabase signed-upload failures", async () => {
+    mocks.createSignedUploadUrl.mockResolvedValue({
+      data: null,
+      error: new Error("Storage unavailable"),
+    });
+
+    await expect(
+      createManifest(),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "SIGNED_UPLOAD_FAILED",
+    });
+  });
+
+  it("rejects a signed-upload response without a token", async () => {
+    mocks.createSignedUploadUrl.mockResolvedValue({
+      data: {
+        signedUrl: "https://example.com/storage/upload",
+      },
+      error: null,
+    });
+
+    await expect(
+      createManifest(),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "SIGNED_UPLOAD_FAILED",
+    });
+  });
+
+  it("verifies an uploaded JPEG poster", async () => {
+    const upload = await createManifest();
+
+    const result = await verifyEventSubmissionSignedUpload({
+      manifest: upload.manifest,
+      submissionId: SUBMISSION_ID,
+      userId: USER_ID,
+    });
+
+    expect(result).toMatchObject({
+      storagePath: upload.storagePath,
+      originalName: "event-poster.jpg",
+      mimeType: "image/jpeg",
+      fileSizeBytes: 17,
+      documentType: "poster",
+    });
+
+    expect(mocks.info).toHaveBeenCalledWith(upload.storagePath);
+    expect(mocks.download).toHaveBeenCalledWith(upload.storagePath);
+  });
+
+  it("rejects a tampered manifest", async () => {
+    const upload = await createManifest();
+
+    const tamperedManifest = `${upload.manifest.slice(0, -1)}x`;
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: tamperedManifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_UPLOAD_MANIFEST",
+    });
+
+    expect(mocks.info).not.toHaveBeenCalled();
+  });
+
+  it("rejects a manifest belonging to another member", async () => {
+    const upload = await createManifest();
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: "33333333-3333-4333-8333-333333333333",
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "UPLOAD_MANIFEST_FORBIDDEN",
+    });
+
+    expect(mocks.info).not.toHaveBeenCalled();
+  });
+
+  it("rejects a manifest belonging to another submission", async () => {
+    const upload = await createManifest();
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: "33333333-3333-4333-8333-333333333333",
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "UPLOAD_MANIFEST_FORBIDDEN",
+    });
+  });
+
+  it("rejects expired manifests", async () => {
+    const upload = await createManifest();
+
+    vi.useFakeTimers();
+
+    try {
+      vi.setSystemTime(
+        Date.now() +
+        (EVENT_UPLOAD_MANIFEST_TTL_SECONDS + 5) * 1000,
+      );
+
+      await expect(
+        verifyEventSubmissionSignedUpload({
+          manifest: upload.manifest,
+          submissionId: SUBMISSION_ID,
+          userId: USER_ID,
+        }),
+      ).rejects.toMatchObject({
+        status: 410,
+        code: "UPLOAD_MANIFEST_EXPIRED",
+      });
+
+      expect(mocks.info).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects uploads that do not exist in storage", async () => {
+    const upload = await createManifest();
+
+    mocks.info.mockResolvedValue({
+      data: null,
+      error: new Error("Object not found"),
+    });
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "UPLOADED_FILE_NOT_FOUND",
+    });
+
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it("rejects storage objects whose actual size differs from the manifest", async () => {
+    const upload = await createManifest();
+
+    mocks.info.mockResolvedValue({
+      data: { size: 18 },
+      error: null,
+    });
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "UPLOADED_FILE_SIZE_MISMATCH",
+    });
+
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it("rejects downloaded content whose size differs from storage metadata", async () => {
+    const upload = await createManifest();
+
+    mocks.download.mockResolvedValue({
+      data: new Blob(["different file content"]),
+      error: null,
+    });
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "UPLOADED_FILE_SIZE_MISMATCH",
+    });
+  });
+
+  it("rejects uploaded files with invalid content", async () => {
+    const upload = await createManifest();
+
+    mocks.fileTypeFromBuffer.mockResolvedValue(null);
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_FILE_TYPE",
+    });
+  });
+
+  it("handles storage metadata lookup failures", async () => {
+    const upload = await createManifest();
+
+    mocks.info.mockRejectedValue(new Error("Storage unavailable"));
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "UPLOAD_VERIFICATION_FAILED",
+    });
+  });
+
+  it("handles storage download failures", async () => {
+    const upload = await createManifest();
+
+    mocks.download.mockResolvedValue({
+      data: null,
+      error: new Error("Download failed"),
+    });
+
+    await expect(
+      verifyEventSubmissionSignedUpload({
+        manifest: upload.manifest,
+        submissionId: SUBMISSION_ID,
+        userId: USER_ID,
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "UPLOAD_VERIFICATION_FAILED",
+    });
+  });
+});
 });

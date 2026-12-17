@@ -12,7 +12,7 @@
 %>
 
 <section class="page-header" style="margin-bottom: var(--space-5);">
-  <a href="/dashboard/submissions" class="btn btn--ghost">← My submissions</a>
+  <a href="/dashboard/submissions" class="btn btn--ghost">â† My submissions</a>
   <h1 style="margin-top: var(--space-3);">
     <%= isEditing ? "Edit event submission" : "Propose an event" %>
   </h1>
@@ -37,6 +37,9 @@
   method="post"
   action="<%= formAction %>"
   enctype="multipart/form-data"
+  data-direct-upload
+  data-submission-id="<%= submission?.id || "" %>"
+  data-remaining-documents="<%= remainingDocuments %>"
   novalidate
 >
   <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
@@ -285,6 +288,7 @@
     <button type="submit" class="btn btn--primary">
       <%= isEditing ? "Save changes" : "Create event draft" %>
     </button>
+    <p data-upload-status role="status" aria-live="polite"></p>
     <a
       href="<%= isEditing ? `/dashboard/event-submissions/${submission.id}` : '/dashboard/submissions' %>"
       class="btn btn--ghost"
@@ -302,7 +306,7 @@
           <strong><%= document.original_filename %></strong>
           <p style="margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-sm);">
             <%= document.document_type === "poster" ? "Event poster" : "Supporting document" %>
-            · <%= (Number(document.file_size_bytes) / (1024 * 1024)).toFixed(2) %> MB
+            Â· <%= (Number(document.file_size_bytes) / (1024 * 1024)).toFixed(2) %> MB
           </p>
         </div>
 

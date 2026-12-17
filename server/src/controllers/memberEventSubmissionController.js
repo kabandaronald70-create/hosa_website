@@ -1,5 +1,7 @@
 import {
+  addEventSubmissionDocumentWithUploadToken,
   addEventSubmissionDocument,
+  createEventSubmissionUploadToken,
   createEventSubmissionDraft,
   getMyEventSubmission,
   getMyEventSubmissionDocument,
@@ -18,9 +20,11 @@ import {
 
 import {
   cleanupEventSubmissionFile,
+  createEventSubmissionSignedUpload,
   createEventSubmissionSignedUrl,
   sanitizeEventSubmissionFilename,
   uploadEventSubmissionFile,
+  verifyEventSubmissionSignedUpload,
 } from "../services/eventSubmissionFileService.js";
 
 import { auditLog } from "../services/auditService.js";
@@ -96,14 +100,15 @@ function renderForm(res, {
 }) {
   return res.status(status).render(FORM_VIEW, {
     title: submission
-      ? "Edit event submission — HOSA"
-      : "Create event submission — HOSA",
+      ? "Edit event submission â€” HOSA"
+      : "Create event submission â€” HOSA",
     submission,
     values: submission
       ? { ...submissionFormValues(submission), ...values }
       : values,
     fieldErrors,
     isEditing: Boolean(submission),
+    eventSubmissionFormPage: true,
     layout: "layouts/app",
   });
 }
@@ -217,6 +222,399 @@ function handleAttachmentResult(req, result) {
   return true;
 }
 
+function sendDirectUploadError(res, status, code, message) {
+  return res.status(status).json({
+    error: code,
+    message,
+  });
+}
+
+function directUploadErrorStatus(error) {
+  const status = Number(error?.status);
+
+  return Number.isInteger(status) && status >= 400 && status <= 599
+    ? status
+    : 500;
+}
+
+async function cleanupVerifiedUpload(storagePath) {
+  if (!storagePath) return;
+
+  try {
+    await cleanupEventSubmissionFile(storagePath);
+  } catch (error) {
+    logger.error(
+      { err: error, storagePath },
+      "Could not clean up an uncommitted event submission upload",
+    );
+  }
+}
+
+export async function createMemberEventSubmissionDirect(req, res) {
+  const parsed = eventSubmissionSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    const { fieldErrors, formErrors } = flattenZodError(parsed.error);
+
+    return sendDirectUploadError(
+      res,
+      400,
+      "VALIDATION_FAILED",
+      JSON.stringify({ fieldErrors, formErrors }),
+    );
+  }
+
+  try {
+    const fields = normalizeEventSubmissionFields(parsed.data);
+    const submission = await createEventSubmissionDraft(fields, req.user.id);
+
+    return res.status(201).json({
+      submission: { id: submission.id },
+    });
+  } catch (error) {
+    logger.error(
+      { err: error, userId: req.user.id },
+      "Direct event submission draft creation failed",
+    );
+
+    return sendDirectUploadError(
+      res,
+      directUploadErrorStatus(error),
+      error.code || "SUBMISSION_CREATE_FAILED",
+      directUploadErrorStatus(error) === 500
+        ? "Could not create the event draft."
+        : error.message,
+    );
+  }
+}
+
+export async function updateMemberEventSubmissionDirect(req, res) {
+  const { id } = req.params;
+
+  if (!UUID_PATTERN.test(id || "")) {
+    return sendDirectUploadError(
+      res,
+      404,
+      "SUBMISSION_NOT_FOUND",
+      "Submission not found.",
+    );
+  }
+
+  try {
+    const existing = await getMyEventSubmission(id, req.user.id);
+
+    if (!existing) {
+      return sendDirectUploadError(
+        res,
+        404,
+        "SUBMISSION_NOT_FOUND",
+        "Submission not found.",
+      );
+    }
+
+    if (!isEditable(existing)) {
+      return sendDirectUploadError(
+        res,
+        409,
+        "INVALID_STATUS",
+        "This submission can no longer be edited.",
+      );
+    }
+
+    const parsed = eventSubmissionSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      const { fieldErrors, formErrors } = flattenZodError(parsed.error);
+
+      return sendDirectUploadError(
+        res,
+        400,
+        "VALIDATION_FAILED",
+        JSON.stringify({ fieldErrors, formErrors }),
+      );
+    }
+
+    const fields = normalizeEventSubmissionFields(parsed.data);
+
+    const updated = await updateEventSubmissionDraft(
+      id,
+      req.user.id,
+      fields,
+    );
+
+    if (!updated) {
+      return sendDirectUploadError(
+        res,
+        409,
+        "UPDATE_FAILED",
+        "The submission could not be updated.",
+      );
+    }
+
+    return res.status(200).json({
+      submission: { id: updated.id || id },
+    });
+  } catch (error) {
+    logger.error(
+      { err: error, userId: req.user.id, submissionId: id },
+      "Direct event submission update failed",
+    );
+
+    const status = directUploadErrorStatus(error);
+
+    return sendDirectUploadError(
+      res,
+      status,
+      error.code || "SUBMISSION_UPDATE_FAILED",
+      status === 500 ? "Could not update the event draft." : error.message,
+    );
+  }
+}
+
+export async function signMemberEventSubmissionUpload(req, res) {
+  const { id } = req.params;
+  const { originalName, documentType, fileSizeBytes } = req.body || {};
+
+  if (!UUID_PATTERN.test(id || "")) {
+    return sendDirectUploadError(
+      res,
+      404,
+      "SUBMISSION_NOT_FOUND",
+      "Submission not found.",
+    );
+  }
+
+  if (
+    typeof originalName !== "string" ||
+    !originalName.trim() ||
+    originalName.length > 255 ||
+    !["poster", "supporting_document"].includes(documentType) ||
+    !Number.isSafeInteger(fileSizeBytes) ||
+    fileSizeBytes < 1
+  ) {
+    return sendDirectUploadError(
+      res,
+      400,
+      "INVALID_UPLOAD_REQUEST",
+      "The file upload details are invalid.",
+    );
+  }
+
+  try {
+    const submission = await getMyEventSubmission(id, req.user.id);
+
+    if (!submission) {
+      return sendDirectUploadError(
+        res,
+        404,
+        "SUBMISSION_NOT_FOUND",
+        "Submission not found.",
+      );
+    }
+
+    if (!isEditable(submission)) {
+      return sendDirectUploadError(
+        res,
+        409,
+        "INVALID_STATUS",
+        "Attachments can only be changed on editable drafts.",
+      );
+    }
+
+    if (documentType === "supporting_document") {
+      const count = (submission.documents || []).filter(
+        (document) => document.document_type === "supporting_document",
+      ).length;
+
+      if (count >= 3) {
+        return sendDirectUploadError(
+          res,
+          409,
+          "DOCUMENT_LIMIT_REACHED",
+          "A submission may contain no more than three supporting documents.",
+        );
+      }
+    }
+
+    const upload = await createEventSubmissionSignedUpload({
+      submissionId: id,
+      userId: req.user.id,
+      originalName,
+      documentType,
+      fileSizeBytes,
+    });
+
+    const token = await createEventSubmissionUploadToken({
+      nonce: upload.nonce,
+      submissionId: id,
+      userId: req.user.id,
+      expiresAt: new Date(upload.expiresAt * 1000),
+    });
+
+    if (!token || token.error) {
+      if (token?.error === "INVALID_STATUS") {
+        return sendDirectUploadError(
+          res,
+          409,
+          "INVALID_STATUS",
+          "This submission can no longer accept attachments.",
+        );
+      }
+
+      return sendDirectUploadError(
+        res,
+        409,
+        token?.error || "UPLOAD_TOKEN_CREATE_FAILED",
+        "Could not authorize this upload. Please try again.",
+      );
+    }
+    return res.status(201).json({
+      signedUrl: upload.signedUrl,
+      manifest: upload.manifest,
+      expiresIn: upload.expiresIn,
+    });
+  } catch (error) {
+    logger.error(
+      { err: error, userId: req.user.id, submissionId: id },
+      "Could not authorize direct event submission upload",
+    );
+
+    const status = directUploadErrorStatus(error);
+
+    return sendDirectUploadError(
+      res,
+      status,
+      error.code || "UPLOAD_SIGNING_FAILED",
+      status === 500 ? "Could not prepare the file upload." : error.message,
+    );
+  }
+}
+
+export async function completeMemberEventSubmissionUpload(req, res) {
+  const { id } = req.params;
+  const { manifest } = req.body || {};
+
+  if (!UUID_PATTERN.test(id || "")) {
+    return sendDirectUploadError(
+      res,
+      404,
+      "SUBMISSION_NOT_FOUND",
+      "Submission not found.",
+    );
+  }
+
+  if (typeof manifest !== "string" || !manifest) {
+    return sendDirectUploadError(
+      res,
+      400,
+      "INVALID_UPLOAD_MANIFEST",
+      "The upload authorization is missing.",
+    );
+  }
+
+  let verifiedUpload = null;
+
+  try {
+    const submission = await getMyEventSubmission(id, req.user.id);
+
+    if (!submission) {
+      return sendDirectUploadError(
+        res,
+        404,
+        "SUBMISSION_NOT_FOUND",
+        "Submission not found.",
+      );
+    }
+
+    if (!isEditable(submission)) {
+      return sendDirectUploadError(
+        res,
+        409,
+        "INVALID_STATUS",
+        "This submission can no longer accept attachments.",
+      );
+    }
+
+    verifiedUpload = await verifyEventSubmissionSignedUpload({
+      manifest,
+      submissionId: id,
+      userId: req.user.id,
+    });
+
+    const result = await addEventSubmissionDocumentWithUploadToken(
+      id,
+      req.user.id,
+      {
+        storagePath: verifiedUpload.storagePath,
+        originalName: verifiedUpload.originalName,
+        mimeType: verifiedUpload.mimeType,
+        fileSizeBytes: verifiedUpload.fileSizeBytes,
+        documentType: verifiedUpload.documentType,
+      },
+      verifiedUpload.nonce,
+    );
+
+    if (!result?.document) {
+      await cleanupVerifiedUpload(verifiedUpload.storagePath);
+
+      if (!result) {
+        return sendDirectUploadError(
+          res,
+          404,
+          "SUBMISSION_NOT_FOUND",
+          "Submission not found.",
+        );
+      }
+
+      const messages = {
+        INVALID_STATUS: "This submission can no longer accept attachments.",
+        DOCUMENT_LIMIT_REACHED:
+          "A submission may contain no more than three supporting documents.",
+        UPLOAD_TOKEN_INVALID:
+          "This upload authorization has expired or has already been used.",
+      };
+
+      return sendDirectUploadError(
+        res,
+        result.error === "DOCUMENT_LIMIT_REACHED" ||
+          result.error === "INVALID_STATUS"
+          ? 409
+          : 400,
+        result.error || "ATTACHMENT_SAVE_FAILED",
+        messages[result.error] || "The attachment could not be saved.",
+      );
+    }
+
+    if (result.replacedStoragePath) {
+      await cleanupVerifiedUpload(result.replacedStoragePath);
+    }
+
+    return res.status(201).json({
+      document: result.document,
+    });
+  } catch (error) {
+    if (verifiedUpload?.storagePath) {
+      await cleanupVerifiedUpload(verifiedUpload.storagePath);
+    }
+
+    logger.error(
+      { err: error, userId: req.user.id, submissionId: id },
+      "Direct event submission upload completion failed",
+    );
+
+    const status = directUploadErrorStatus(error);
+
+    return sendDirectUploadError(
+      res,
+      status,
+      error.code || "UPLOAD_COMPLETION_FAILED",
+      status === 500
+        ? "Could not verify or save the uploaded attachment."
+        : error.message,
+    );
+  }
+}
+
 export function showNewEventSubmissionForm(req, res) {
   return renderForm(res, {});
 }
@@ -300,7 +698,7 @@ export async function showMemberEventSubmission(req, res, next) {
     }
 
     return res.render(DETAIL_VIEW, {
-      title: `${submission.title} — Event submission — HOSA`,
+      title: `${submission.title} â€” Event submission â€” HOSA`,
       submission,
       canEdit: isEditable(submission),
       layout: "layouts/app",

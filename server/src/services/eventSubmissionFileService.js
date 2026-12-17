@@ -338,7 +338,10 @@ async function isValidDocxPackage(buffer) {
   });
 }
 
-function isValidLegacyWordDocument(buffer) {
+function isValidLegacyWordDocument(
+  buffer,
+  maxStreamBytes = MAX_EVENT_SUPPORTING_DOCUMENT_BYTES,
+) {
   if (
     !Buffer.isBuffer(buffer) ||
     buffer.length < 512 ||
@@ -390,7 +393,7 @@ function isValidLegacyWordDocument(buffer) {
     if (
       !wordDocument ||
       wordDocument.length < 32 ||
-      wordDocument.length > MAX_EVENT_SUPPORTING_DOCUMENT_BYTES
+      wordDocument.length > maxStreamBytes
     ) {
       return false;
     }
@@ -413,13 +416,19 @@ function isValidLegacyWordDocument(buffer) {
     return Boolean(
       tableStream &&
       tableStream.length > 0 &&
-      tableStream.length <= MAX_EVENT_SUPPORTING_DOCUMENT_BYTES
+      tableStream.length <= maxStreamBytes
     );
   } catch {
     return false;
   }
 }
-export async function detectEventFile(buffer, documentType) {
+export async function detectEventFile(
+  buffer,
+  documentType,
+  {
+    maxLegacyWordStreamBytes = MAX_EVENT_SUPPORTING_DOCUMENT_BYTES,
+  } = {},
+) {
   const detected = await fileTypeFromBuffer(buffer);
 
   if (documentType === "poster") {
@@ -452,7 +461,7 @@ export async function detectEventFile(buffer, documentType) {
   }
 
     // Validate the actual Word binary streams, not just the OLE signature.
-  if (isValidLegacyWordDocument(buffer)) {
+  if (isValidLegacyWordDocument(buffer, maxLegacyWordStreamBytes)) {
     return {
       mimeType: "application/msword",
       extension: "doc",
@@ -568,6 +577,313 @@ export async function uploadEventSubmissionFile({
     mimeType: detected.mimeType,
     fileSizeBytes: buffer.length,
     documentType,
+  };
+}
+
+
+export const EVENT_UPLOAD_MANIFEST_TTL_SECONDS = 10 * 60;
+
+function eventUploadManifestKey() {
+  return crypto
+    .createHmac("sha256", env.csrf.secret)
+    .update("hosa:event-submission-upload-manifest:v1")
+    .digest();
+}
+
+function signEventUploadManifest(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+
+  const signature = crypto
+    .createHmac("sha256", eventUploadManifestKey())
+    .update(encoded)
+    .digest("base64url");
+
+  return `${encoded}.${signature}`;
+}
+
+function verifyEventUploadManifestSignature(manifest) {
+  if (typeof manifest !== "string" || manifest.length > 4096) {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  const parts = manifest.split(".");
+
+  if (parts.length !== 2) {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  const [encoded, suppliedSignature] = parts;
+
+  const expectedSignature = crypto
+    .createHmac("sha256", eventUploadManifestKey())
+    .update(encoded)
+    .digest();
+
+  let actualSignature;
+
+  try {
+    actualSignature = Buffer.from(suppliedSignature, "base64url");
+
+    if (actualSignature.toString("base64url") !== suppliedSignature) {
+      throw httpError(
+        400,
+        "INVALID_UPLOAD_MANIFEST",
+        "The upload authorization is invalid.",
+      );
+    }
+  } catch (error) {
+    if (error?.code === "INVALID_UPLOAD_MANIFEST") {
+      throw error;
+    }
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  if (
+    actualSignature.length !== expectedSignature.length ||
+    !crypto.timingSafeEqual(actualSignature, expectedSignature)
+  ) {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  let payload;
+
+  try {
+    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  return payload;
+}
+
+/**
+ * Create a signed direct-upload URL and authenticated manifest.
+ */
+export async function createEventSubmissionSignedUpload({
+  submissionId,
+  userId,
+  originalName,
+  documentType,
+  fileSizeBytes,
+}) {
+  if (
+    typeof submissionId !== "string" ||
+    !UUID_PATTERN.test(submissionId) ||
+    typeof userId !== "string" ||
+    !UUID_PATTERN.test(userId)
+  ) {
+    throw httpError(400, "INVALID_UPLOAD_OWNER", "A submission and uploading member are required.");
+  }
+
+  if (!["poster", "supporting_document"].includes(documentType)) {
+    throw httpError(400, "INVALID_DOCUMENT_TYPE", "The event file category is invalid.");
+  }
+
+  const maxBytes =
+    documentType === "poster"
+      ? MAX_EVENT_POSTER_BYTES
+      : MAX_EVENT_SUPPORTING_DOCUMENT_BYTES;
+
+  if (!Number.isSafeInteger(fileSizeBytes) || fileSizeBytes < 1) {
+    throw httpError(400, "INVALID_FILE_SIZE", "The file size is invalid.");
+  }
+
+  if (fileSizeBytes > maxBytes) {
+    throw httpError(
+      413,
+      documentType === "poster" ? "POSTER_TOO_LARGE" : "DOCUMENT_TOO_LARGE",
+      documentType === "poster"
+        ? "Event posters must be 2 MB or smaller."
+        : "Each supporting document must be 5 MB or smaller.",
+    );
+  }
+
+  const fallback =
+    documentType === "poster" ? "event-poster" : "event-document";
+
+  const safeName = safeOriginalName(originalName, fallback);
+  const nonce = crypto.randomUUID();
+  const storagePath = `${submissionId}/${crypto.randomUUID()}.upload`;
+
+  const storage = supabase.storage.from(env.supabase.eventSubmissionBucket);
+
+  let response;
+
+  try {
+    response = await storage.createSignedUploadUrl(storagePath, {
+      upsert: false,
+    });
+  } catch (error) {
+    logger.error(
+      { err: error, submissionId, userId, documentType },
+      "Could not create event submission signed upload URL",
+    );
+
+    throw httpError(502, "SIGNED_UPLOAD_FAILED", "Could not prepare the file upload.");
+  }
+
+  const { data, error } = response || {};
+
+  if (error || !data?.signedUrl || !data?.token) {
+    logger.error(
+      { err: error, submissionId, userId, documentType },
+      "Could not create event submission signed upload URL",
+    );
+
+    throw httpError(502, "SIGNED_UPLOAD_FAILED", "Could not prepare the file upload.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+
+  const manifest = signEventUploadManifest({
+    version: 1,
+    nonce,
+    submissionId,
+    userId,
+    storagePath,
+    documentType,
+    originalName: safeName,
+    fileSizeBytes,
+    issuedAt: now,
+    expiresAt: now + EVENT_UPLOAD_MANIFEST_TTL_SECONDS,
+  });
+
+  return {
+    signedUrl: data.signedUrl,
+    manifest,
+    nonce,
+    expiresAt: now + EVENT_UPLOAD_MANIFEST_TTL_SECONDS,
+    storagePath,
+    expiresIn: EVENT_UPLOAD_MANIFEST_TTL_SECONDS,
+  };
+}
+
+/**
+ * Verify a completed direct upload before attaching it to a submission.
+ */
+export async function verifyEventSubmissionSignedUpload({
+  manifest,
+  submissionId,
+  userId,
+}) {
+  const payload = verifyEventUploadManifestSignature(manifest);
+
+  if (
+    payload.version !== 1 ||
+    typeof payload.nonce !== "string" ||
+    !UUID_PATTERN.test(payload.nonce) ||
+    typeof payload.submissionId !== "string" ||
+    !UUID_PATTERN.test(payload.submissionId) ||
+    typeof payload.userId !== "string" ||
+    !UUID_PATTERN.test(payload.userId) ||
+    typeof payload.storagePath !== "string" ||
+    !payload.storagePath.startsWith(`${payload.submissionId}/`) ||
+    !["poster", "supporting_document"].includes(payload.documentType) ||
+    !Number.isSafeInteger(payload.fileSizeBytes) ||
+    !Number.isSafeInteger(payload.expiresAt)
+  ) {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  if (
+    payload.submissionId !== submissionId ||
+    payload.userId !== userId
+  ) {
+    throw httpError(403, "UPLOAD_MANIFEST_FORBIDDEN", "This upload is not authorized for this submission.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+
+  if (
+    !Number.isSafeInteger(payload.issuedAt) ||
+    payload.issuedAt > now + 30 ||
+    payload.expiresAt <= now ||
+    payload.expiresAt - payload.issuedAt > EVENT_UPLOAD_MANIFEST_TTL_SECONDS
+  ) {
+    throw httpError(410, "UPLOAD_MANIFEST_EXPIRED", "The upload authorization has expired.");
+  }
+
+  const maxBytes =
+    payload.documentType === "poster"
+      ? MAX_EVENT_POSTER_BYTES
+      : MAX_EVENT_SUPPORTING_DOCUMENT_BYTES;
+
+  if (payload.fileSizeBytes < 1 || payload.fileSizeBytes > maxBytes) {
+    throw httpError(400, "INVALID_UPLOAD_MANIFEST", "The upload authorization is invalid.");
+  }
+
+  const storage = supabase.storage.from(env.supabase.eventSubmissionBucket);
+
+  let infoResponse;
+
+  try {
+    infoResponse = await storage.info(payload.storagePath);
+  } catch (error) {
+    logger.error(
+      { err: error, storagePath: payload.storagePath },
+      "Could not inspect event submission upload",
+    );
+
+    throw httpError(502, "UPLOAD_VERIFICATION_FAILED", "Could not verify the uploaded file.");
+  }
+
+  const { data: info, error: infoError } = infoResponse || {};
+
+  if (infoError || !info || !Number.isSafeInteger(Number(info.size))) {
+    throw httpError(400, "UPLOADED_FILE_NOT_FOUND", "The uploaded file could not be verified.");
+  }
+
+  const actualSize = Number(info.size);
+
+  if (
+    actualSize !== payload.fileSizeBytes ||
+    actualSize > maxBytes ||
+    actualSize < 1
+  ) {
+    throw httpError(400, "UPLOADED_FILE_SIZE_MISMATCH", "The uploaded file size does not match the authorized size.");
+  }
+
+  let downloadResponse;
+
+  try {
+    downloadResponse = await storage.download(payload.storagePath);
+  } catch (error) {
+    logger.error(
+      { err: error, storagePath: payload.storagePath },
+      "Could not download event submission upload for verification",
+    );
+
+    throw httpError(502, "UPLOAD_VERIFICATION_FAILED", "Could not verify the uploaded file.");
+  }
+
+  const { data: downloaded, error: downloadError } = downloadResponse || {};
+
+  if (
+    downloadError ||
+    !downloaded ||
+    typeof downloaded.arrayBuffer !== "function"
+  ) {
+    throw httpError(502, "UPLOAD_VERIFICATION_FAILED", "Could not verify the uploaded file.");
+  }
+
+  const buffer = Buffer.from(await downloaded.arrayBuffer());
+
+  if (buffer.length !== actualSize) {
+    throw httpError(400, "UPLOADED_FILE_SIZE_MISMATCH", "The uploaded file size does not match the authorized size.");
+  }
+
+  const detected = await detectEventFile(buffer, payload.documentType);
+
+  return {
+    nonce: payload.nonce,
+    storagePath: payload.storagePath,
+    originalName: safeOriginalName(
+      payload.originalName,
+      payload.documentType === "poster" ? "event-poster" : "event-document",
+    ),
+    mimeType: detected.mimeType,
+    fileSizeBytes: buffer.length,
+    documentType: payload.documentType,
   };
 }
 

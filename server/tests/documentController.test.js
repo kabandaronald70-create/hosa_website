@@ -1,4 +1,4 @@
-﻿import {
+import {
   beforeAll,
   beforeEach,
   describe,
@@ -31,6 +31,7 @@ const mocks = {
   storageDownload: vi.fn(),
   storageFrom: vi.fn(),
   uploadDocumentToStorage: vi.fn(),
+  cleanupDocumentFromStorage: vi.fn(),
   auditLog: vi.fn(),
   loggerError: vi.fn(),
   loggerWarn: vi.fn(),
@@ -39,6 +40,7 @@ const mocks = {
 
 let viewDocumentFile;
 let downloadDocumentFile;
+let handleUpload;
 let DOCUMENT_ACCESS_LEVELS;
 let document;
 
@@ -67,6 +69,7 @@ beforeAll(async () => {
 
   vi.doMock("../src/services/documentService.js", () => ({
     uploadDocumentToStorage: mocks.uploadDocumentToStorage,
+    cleanupDocumentFromStorage: mocks.cleanupDocumentFromStorage,
   }));
 
   vi.doMock("../src/services/auditService.js", () => ({
@@ -84,6 +87,7 @@ beforeAll(async () => {
   ({
     viewDocumentFile,
     downloadDocumentFile,
+    handleUpload,
   } = await import("../src/controllers/documentController.js"));
 
   ({ DOCUMENT_ACCESS_LEVELS } = await import(
@@ -170,6 +174,42 @@ describe("Document Controller Access and Downloads", () => {
 
     expect(res.send).toHaveBeenCalledWith(
       Buffer.from("PDF test content"),
+    );
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("forces Word documents to download instead of displaying inline", async () => {
+    const { req, res, next } = createMocks({
+      userRoles: ["super_admin"],
+    });
+
+    mocks.getDocumentById.mockResolvedValueOnce({
+      ...document,
+      file_name: "HOSA Constitution.docx",
+    });
+
+    mocks.storageDownload.mockResolvedValueOnce({
+      data: {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        arrayBuffer: async () => Buffer.from("DOCX test content"),
+      },
+      error: null,
+    });
+
+    await viewDocumentFile(req, res, next);
+
+    expect(res.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        "Content-Disposition": expect.stringContaining("attachment;"),
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "X-Content-Type-Options": "nosniff",
+      }),
+    );
+
+    expect(res.send).toHaveBeenCalledWith(
+      Buffer.from("DOCX test content"),
     );
 
     expect(next).not.toHaveBeenCalled();
@@ -332,5 +372,98 @@ describe("Document Controller Access and Downloads", () => {
         message: "Document storage download failed: Storage unavailable",
       }),
     );
+  });
+});
+
+describe("Document Controller Upload Cleanup", () => {
+  function createUploadMocks() {
+    const req = {
+      body: {
+        title: "HOSA Constitution",
+        description: "Official constitution",
+        access_level: "approved_members",
+      },
+      file: {
+        buffer: Buffer.from("test document"),
+        mimetype: "application/pdf",
+        originalname: "constitution.pdf",
+      },
+      user: { id: "user-123" },
+      flash: vi.fn(),
+    };
+
+    const res = {
+      redirect: vi.fn().mockReturnThis(),
+    };
+
+    return { req, res, next: vi.fn() };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mocks.uploadDocumentToStorage.mockResolvedValue(
+      "document-uuid.pdf",
+    );
+
+    mocks.cleanupDocumentFromStorage.mockResolvedValue(undefined);
+
+    mocks.createDocument.mockResolvedValue({
+      id: "document-123",
+      title: "HOSA Constitution",
+      access_level: "approved_members",
+    });
+
+    mocks.auditLog.mockResolvedValue(undefined);
+  });
+
+  it("saves document metadata and audits a successful upload", async () => {
+    const { req, res, next } = createUploadMocks();
+
+    await handleUpload(req, res, next);
+
+    expect(mocks.uploadDocumentToStorage).toHaveBeenCalledWith(
+      "user-123",
+      req.file.buffer,
+      "application/pdf",
+      "constitution.pdf",
+    );
+
+    expect(mocks.createDocument).toHaveBeenCalledWith({
+      title: "HOSA Constitution",
+      description: "Official constitution",
+      fileName: "constitution.pdf",
+      filePath: "document-uuid.pdf",
+      uploadedBy: "user-123",
+      accessLevel: "approved_members",
+    });
+
+    expect(mocks.auditLog).toHaveBeenCalledOnce();
+    expect(mocks.cleanupDocumentFromStorage).not.toHaveBeenCalled();
+
+    expect(req.flash).toHaveBeenCalledWith(
+      "success",
+      'Document "HOSA Constitution" uploaded successfully.',
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith("/super/documents");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("cleans up the uploaded file when the database insert fails", async () => {
+    const { req, res, next } = createUploadMocks();
+    const databaseError = new Error("Database insert failed");
+
+    mocks.createDocument.mockRejectedValueOnce(databaseError);
+
+    await handleUpload(req, res, next);
+
+    expect(mocks.cleanupDocumentFromStorage).toHaveBeenCalledWith(
+      "document-uuid.pdf",
+    );
+
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(databaseError);
+    expect(res.redirect).not.toHaveBeenCalled();
   });
 });

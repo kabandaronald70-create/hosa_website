@@ -1,0 +1,25 @@
+# Environment files and secrets
+.env*
+
+# Vercel local configuration
+.vercel/
+
+# Dependencies are installed during deployment
+node_modules/
+
+# Logs
+logs/
+*.log
+
+# Backups and temporary files
+backups/
+*.bak
+*.backup
+*.tmp
+*.temp
+*.orig
+
+# Local uploaded files
+public/uploads/
+*.bom-backup-*
+*.whitespace-backup-*

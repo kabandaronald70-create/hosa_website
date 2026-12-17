@@ -1,4 +1,4 @@
-import {
+﻿import {
   getMemberInteractions,
   postMemberLike,
   deleteMemberLike,
@@ -7,6 +7,7 @@ import {
 } from "../controllers/memberInteractionController.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { PostgresRateLimitStore } from "../middleware/postgresRateLimitStore.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireApprovedApi } from "../middleware/requireApproved.js";
 import {
@@ -36,6 +37,7 @@ const apiLimiter = rateLimit({
   limit: 100,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  store: new PostgresRateLimitStore("public-api"),
   handler: (req, res) => {
     res
       .status(429)
@@ -49,6 +51,7 @@ const memberInteractionLimiter = rateLimit({
   limit: 20,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  store: new PostgresRateLimitStore("member-interaction"),
   handler: (req, res) => {
     res.status(429).json({
       error: "Too many member interactions. Please try again later.",

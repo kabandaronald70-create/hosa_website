@@ -10,7 +10,7 @@ import {
   getBusinessById,
   updateBusiness,
 } from "../models/businessModel.js";
-import { uploadBusinessLogo } from "../services/logoService.js";
+import { uploadBusinessLogo, removeBusinessLogo } from "../services/logoService.js";
 import {
   getActiveCampaign,
   getCampaignBusinesses,
@@ -117,17 +117,30 @@ export async function actionCreateBusiness(req, res, next) {
     const { name, category, description, location, website, phone, email } =
       req.body;
 
-    await createBusiness({
-      userId: req.user.id,
-      name,
-      category,
-      description,
-      location,
-      website,
-      phone,
-      email,
-      logoPath: logoUrl,
-    });
+    try {
+      const business = await createBusiness({
+        userId: req.user.id,
+        name,
+        category,
+        description,
+        location,
+        website,
+        phone,
+        email,
+        logoPath: logoUrl,
+      });
+
+      if (!business) {
+        const error = new Error("Business creation did not return a saved record.");
+        error.status = 500;
+        throw error;
+      }
+    } catch (err) {
+      if (logoUrl) {
+        await removeBusinessLogo(logoUrl, req.user.id);
+      }
+      throw err;
+    }
 
     req.flash("success", "Business submitted! It is pending admin approval.");
     res.redirect("/dashboard/businesses");
@@ -135,7 +148,6 @@ export async function actionCreateBusiness(req, res, next) {
     next(err);
   }
 }
-
 // --- Edit Business ---
 export async function showEditBusinessForm(req, res, next) {
   try {
@@ -164,29 +176,54 @@ export async function actionUpdateBusiness(req, res, next) {
       return res.redirect("/dashboard/businesses");
     }
 
-    let logoPath = business.logo_path;
+    const previousLogoPath = business.logo_path;
+    let logoPath = previousLogoPath;
+    let newLogoUrl = null;
+
     if (req.file) {
-      logoPath = await uploadBusinessLogo(
+      newLogoUrl = await uploadBusinessLogo(
         req.user.id,
         req.file.buffer,
         req.file.mimetype,
         req.file.originalname,
       );
+      logoPath = newLogoUrl;
     }
 
     const { name, category, description, location, website, phone, email } =
       req.body;
 
-    await updateBusiness(req.params.id, req.user.id, {
-      name,
-      category,
-      description,
-      location,
-      website,
-      phone,
-      email,
-      logoPath,
-    });
+    try {
+      const updatedBusiness = await updateBusiness(
+        req.params.id,
+        req.user.id,
+        {
+          name,
+          category,
+          description,
+          location,
+          website,
+          phone,
+          email,
+          logoPath,
+        },
+      );
+
+      if (!updatedBusiness) {
+        const error = new Error("Business update did not return a saved record.");
+        error.status = 500;
+        throw error;
+      }
+    } catch (err) {
+      if (newLogoUrl) {
+        await removeBusinessLogo(newLogoUrl, req.user.id);
+      }
+      throw err;
+    }
+
+    if (newLogoUrl && previousLogoPath && previousLogoPath !== newLogoUrl) {
+      await removeBusinessLogo(previousLogoPath, req.user.id);
+    }
 
     req.flash("success", "Business updated! It is pending admin re-approval.");
     res.redirect("/dashboard/businesses");
@@ -194,7 +231,6 @@ export async function actionUpdateBusiness(req, res, next) {
     next(err);
   }
 }
-
 // --- Admin Moderation ---
 export async function showPendingBusinesses(req, res, next) {
   try {

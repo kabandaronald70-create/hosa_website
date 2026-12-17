@@ -1,4 +1,5 @@
 import pg from "pg";
+import { readFileSync } from "node:fs";
 import { env } from "./env.js";
 import { logger } from "../utils/logger.js";
 
@@ -12,13 +13,27 @@ const poolConfig = {
   database: env.db.database,
 };
 
-if (env.isProd) {
-  poolConfig.ssl = { rejectUnauthorized: false };
+if (env.isProd && env.isVercel) {
+  if (!env.db.sslCa) {
+    throw new Error(
+      "PGSSL_CA is required for verified PostgreSQL TLS on Vercel.",
+    );
+  }
+
+  poolConfig.ssl = {
+    ca: env.db.sslCa,
+    rejectUnauthorized: true,
+  };
+} else if (env.isProd) {
+  poolConfig.ssl = {
+    ca: readFileSync("/etc/secrets/prod-ca-2021.crt", "utf8"),
+    rejectUnauthorized: true,
+  };
 }
 
 export const pool = new Pool({
   ...poolConfig,
-  max: 10,
+  max: env.db.poolMax,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
 });
