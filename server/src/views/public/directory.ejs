@@ -246,7 +246,7 @@
                       aria-pressed="<%= m.interactions?.viewer_following === true %>"
                     >
                       <span aria-hidden="true">+</span>
-                      <span data-directory-follow-label><%= m.interactions?.viewer_following === true ? "Following" : "Follow" %></span>
+                      <span data-directory-follow-label><%= m.interactions?.viewer_following === true ? "Unfollow" : "Follow" %></span>
                       <span class="directory-member-card__action-count" data-directory-follower-count><%= Number(m.interactions?.follower_count ?? 0) %></span>
                     </button>
 

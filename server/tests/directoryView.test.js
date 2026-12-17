@@ -65,4 +65,38 @@ describe("Directory member card actions", () => {
     expect(html).toContain('class="directory-member-card__view"');
     expect(html).toContain('href="/directory/member-seed"');
   });
+
+  it("labels an active follow action as Unfollow", () => {
+    const html = ejs.render(directoryTemplate, {
+      members: [
+        {
+          user_id: "member-2",
+          seed_ref: "member-seed",
+          first_name: "Sarah",
+          last_name: "Kato",
+          canInteract: true,
+          interactions: {
+            like_count: 4,
+            follower_count: 7,
+            viewer_liked: false,
+            viewer_following: true,
+          },
+        },
+      ],
+      pagination: { total: 1, pages: 1, page: 1 },
+      filters: {
+        q: "",
+        year: "",
+        region: "",
+        district: "",
+        profession: "",
+        mentorOnly: false,
+      },
+      regions: [],
+      districts: [],
+      professions: [],
+    });
+
+    expect(html).toMatch(/data-directory-follow-label>Unfollow<\/span>/);
+  });
 });

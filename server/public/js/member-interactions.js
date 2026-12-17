@@ -8,6 +8,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const csrfToken =
     document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+  const csrfHeaderName =
+    document.querySelector('meta[name="csrf-header-name"]')?.getAttribute("content") ||
+    "x-csrf-token";
 
   const countElements = {
     likes: panel.querySelector("[data-like-count]"),
@@ -91,7 +94,7 @@ document.addEventListener("DOMContentLoaded", () => {
           credentials: "same-origin",
           headers: {
             Accept: "application/json",
-            "x-csrf-token": csrfToken,
+            [csrfHeaderName]: csrfToken,
           },
         },
       );
@@ -103,14 +106,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       await refreshSummary();
-
-      announce(
-        action === "like"
-          ? (payload.liked ? "You liked this profile." : "Like removed.")
-          : (payload.following
-              ? "You are now following this member."
-              : "You unfollowed this member."),
-      );
     } catch (error) {
       announce(
         error.message || "Something went wrong. Please try again.",

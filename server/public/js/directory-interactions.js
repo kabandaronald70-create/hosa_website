@@ -5,6 +5,9 @@
 
   const csrfToken =
     document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+  const csrfHeaderName =
+    document.querySelector('meta[name="csrf-header-name"]')?.getAttribute("content") ||
+    "x-csrf-token";
 
   cards.forEach((card) => {
     const memberId = card.dataset.memberId;
@@ -61,7 +64,7 @@
         followButton.setAttribute("aria-pressed", String(following));
 
         if (followLabel) {
-          followLabel.textContent = following ? "Following" : "Follow";
+          followLabel.textContent = following ? "Unfollow" : "Follow";
         }
       }
     }
@@ -102,7 +105,7 @@
             credentials: "same-origin",
             headers: {
               Accept: "application/json",
-              "x-csrf-token": csrfToken,
+              [csrfHeaderName]: csrfToken,
             },
           },
         );
@@ -114,14 +117,6 @@
         }
 
         await refreshSummary();
-
-        announce(
-          action === "like"
-            ? (payload.liked ? "You liked this profile." : "Like removed.")
-            : (payload.following
-                ? "You are now following this member."
-                : "You unfollowed this member."),
-        );
       } catch (error) {
         announce(
           error.message || "Something went wrong. Please try again.",
