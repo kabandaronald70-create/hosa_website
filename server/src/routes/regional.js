@@ -1,5 +1,4 @@
 import { Router } from "express";
-import multer from "multer";
 import { requireAuth } from "../middleware/auth.js";
 import { csrfCheck } from "../middleware/csrf.js";
 import { requireOutreachOfficer } from "../middleware/requireOutreachOfficer.js";
@@ -7,9 +6,11 @@ import {
   showRegionalDashboard,
   actionDownloadRegionalProjectImage,
   showRegionalProposalForm,
+  createRegionalProposalUploadAuthorization,
   actionSubmitRegionalProposal,
   showRegionalReports,
   showNewReportForm,
+  createRegionalReportUploadAuthorization,
   actionSubmitReport,
   showEditReportForm,
   actionUpdateReport,
@@ -23,16 +24,6 @@ import {
 
 const router = Router();
 
-// Regional uploads are processed in memory and limited to one file.
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10 MB
-    files: 1,
-    fields: 10,
-    parts: 11,
-  },
-});
 
 // --- Regional Dashboard ---
 router.get(
@@ -90,10 +81,17 @@ router.get(
 );
 
 router.post(
+  "/regional/proposals/upload-authorization",
+  requireAuth,
+  requireOutreachOfficer,
+  csrfCheck,
+  createRegionalProposalUploadAuthorization,
+);
+
+router.post(
   "/regional/proposals",
   requireAuth,
   requireOutreachOfficer,
-  upload.single("image"),
   csrfCheck,
   actionSubmitRegionalProposal,
 );
@@ -114,10 +112,17 @@ router.get(
 );
 
 router.post(
+  "/regional/reports/upload-authorization",
+  requireAuth,
+  requireOutreachOfficer,
+  csrfCheck,
+  createRegionalReportUploadAuthorization,
+);
+
+router.post(
   "/regional/reports",
   requireAuth,
   requireOutreachOfficer,
-  upload.single("file"),
   csrfCheck,
   actionSubmitReport,
 );

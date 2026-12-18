@@ -1,5 +1,6 @@
-﻿import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import routes from "../src/routes/index.js";
+import profileRoutes from "../src/routes/profile.js";
 
 describe("Avatar route registration and access boundaries", () => {
   it("registers the authenticated own-avatar route before the dashboard guard", () => {
@@ -72,6 +73,56 @@ describe("Avatar route registration and access boundaries", () => {
     expect(dashboardGuards.map((layer) => layer.name)).toEqual([
       "requireAuth",
       "requireApproved",
+    ]);
+  });
+});
+
+describe("Avatar direct-upload route security", () => {
+  function getPostRoute(path) {
+    return profileRoutes.stack.find(
+      (layer) =>
+        layer.route?.path === path &&
+        layer.route.methods.post,
+    )?.route;
+  }
+
+  it("protects upload authorization with authentication and CSRF", () => {
+    const route = getPostRoute(
+      "/dashboard/avatar/upload-authorization",
+    );
+
+    expect(route).toBeDefined();
+    expect(route.stack.map((layer) => layer.name)).toEqual([
+      "requireAuth",
+      "csrfCheck",
+      "createAvatarUploadAuthorization",
+    ]);
+  });
+
+  it("protects avatar replacement with authentication and CSRF without Multer", () => {
+    const route = getPostRoute("/dashboard/avatar");
+
+    expect(route).toBeDefined();
+    expect(route.stack.map((layer) => layer.name)).toEqual([
+      "requireAuth",
+      "csrfCheck",
+      "uploadAvatar",
+    ]);
+
+    expect(
+      route.stack.some((layer) =>
+        /multer|uploadmiddleware/i.test(layer.name),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps avatar deletion authenticated", () => {
+    const route = getPostRoute("/dashboard/avatar/delete");
+
+    expect(route).toBeDefined();
+    expect(route.stack.map((layer) => layer.name)).toEqual([
+      "requireAuth",
+      "removeAvatar",
     ]);
   });
 });

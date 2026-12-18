@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import { csrfCheck } from "../middleware/csrf.js";
-import { uploadAvatar as uploadMiddleware } from "../middleware/upload.js";
 import {
   showEditProfile,
   submitEditProfile,
   showChangePassword,
   submitChangePassword,
+  createAvatarUploadAuthorization,
   uploadAvatar,
   removeAvatar,
   exportMyData,
@@ -20,12 +20,17 @@ router.get("/dashboard/profile", requireAuth, showEditProfile);
 router.post("/dashboard/profile", requireAuth, submitEditProfile);
 
 // Avatar
-// Multer parses multipart/form-data, then csrfCheck verifies the token
-// (the global csrf() middleware skips verification for multipart bodies).
+// The browser uploads directly to Supabase after obtaining a short-lived
+// authorization. Both application endpoints remain authenticated and CSRF-protected.
+router.post(
+  "/dashboard/avatar/upload-authorization",
+  requireAuth,
+  csrfCheck,
+  createAvatarUploadAuthorization,
+);
 router.post(
   "/dashboard/avatar",
   requireAuth,
-  uploadMiddleware,
   csrfCheck,
   uploadAvatar,
 );

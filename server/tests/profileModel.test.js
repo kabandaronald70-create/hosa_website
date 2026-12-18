@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getProfileByUserId,
+  getPublicAvatarProfileByUserId,
+  replaceAvatarPath,
+} from "../src/models/profileModel.js";
 
 const db = vi.hoisted(() => ({
   query: vi.fn(),
@@ -107,5 +112,61 @@ describe("Private member profile lookup", () => {
 
     expect(db.query).toHaveBeenCalledTimes(1);
     expect(db.query.mock.calls[0][1]).toEqual(["missing-member"]);
+  });
+});
+describe("Transactional avatar replacement", () => {
+  it("locks the profile, captures the previous path and updates the avatar", async () => {
+    const client = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce({
+          rows: [{ avatar_path: "member/old.webp" }],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              user_id: "member-id",
+              avatar_path: "member/new.webp",
+            },
+          ],
+        }),
+    };
+
+    await expect(
+      replaceAvatarPath("member-id", "member/new.webp", { client }),
+    ).resolves.toEqual({
+      user_id: "member-id",
+      avatar_path: "member/new.webp",
+      previous_avatar_path: "member/old.webp",
+    });
+
+    expect(client.query).toHaveBeenCalledTimes(2);
+
+    expect(client.query.mock.calls[0][0]).toContain("FOR UPDATE");
+    expect(client.query.mock.calls[0][1]).toEqual(["member-id"]);
+
+    expect(client.query.mock.calls[1][0]).toContain("SET avatar_path = $1");
+    expect(client.query.mock.calls[1][1]).toEqual([
+      "member/new.webp",
+      "member-id",
+    ]);
+  });
+
+  it("returns null when the member profile does not exist", async () => {
+    const client = {
+      query: vi.fn().mockResolvedValueOnce({ rows: [] }),
+    };
+
+    await expect(
+      replaceAvatarPath("member-id", "member/new.webp", { client }),
+    ).resolves.toBeNull();
+
+    expect(client.query).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a transaction client", async () => {
+    await expect(
+      replaceAvatarPath("member-id", "member/new.webp"),
+    ).rejects.toThrow("requires a transaction client");
   });
 });

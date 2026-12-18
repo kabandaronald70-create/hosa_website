@@ -1,11 +1,11 @@
-import { query } from "../config/db.js";
+import { query, withTransaction } from "../config/db.js";
+import { createDirectUploadAuthorization, verifyDirectUpload } from "../services/directUploadService.js";
+import { bindAndConsumeDirectUploadAuthorization } from "../models/directUploadAuthorizationModel.js";
 import {
   createProject,
   listRegionalOfficerProjects,
 } from "../models/projectModel.js";
 import {
-  uploadProjectImage,
-  cleanupProjectFile,
   createProjectSignedUrl,
 } from "../services/projectFileService.js";
 import { auditLog } from "../services/auditService.js";
@@ -18,11 +18,7 @@ import {
   deleteRegionalExpenseRequest,
 } from "../models/financeModel.js";
 import { notifyExpenseApprovalRequired } from "../services/notificationsService.js";
-import {
-  uploadRegionalReportFile,
-  cleanupRegionalReportFile,
-  createRegionalReportSignedUrl,
-} from "../services/regionalReportFileService.js";
+import { cleanupRegionalReportFile, createRegionalReportSignedUrl } from "../services/regionalReportFileService.js";
 import {
   createRegionalReport,
   listRegionalReports,
@@ -375,9 +371,31 @@ export async function showRegionalProposalForm(req, res, next) {
       title: `Submit Proposal ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â ${region} Region`,
       region,
       layout: "layouts/app",
+      regionalProposalSubmissionPage: true,
     });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function createRegionalProposalUploadAuthorization(req, res, next) {
+  try {
+    const { originalName, fileSizeBytes, mimeType } = req.body || {};
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "project_image",
+      originalName,
+      fileSizeBytes: Number(fileSizeBytes),
+      mimeType,
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json(authorization);
+  } catch (err) {
+    return next(err);
   }
 }
 
@@ -408,39 +426,65 @@ export async function actionSubmitRegionalProposal(req, res, next) {
       return res.redirect("/dashboard");
     }
 
-    let imagePath = null;
+    // Verify an optional image uploaded directly to private storage.
+    const uploadNonce = String(req.body?.upload_nonce || "").trim();
+    let verifiedUpload = null;
 
-    if (req.file) {
-      imagePath = await uploadProjectImage(
-        req.user.id,
-        req.file.buffer,
-        req.file.mimetype,
-        req.file.originalname,
-      );
-    }
-
-    let created;
-
-    try {
-      created = await createProject({
-        title,
-        description,
-        region,
-        category,
-        budget: parseFloat(budget),
-        startDate: null,
-        endDate: null,
-        leadUserId: req.user.id,
-        createdBy: req.user.id,
-        proposalSource: "regional_outreach",
-        imagePath,
+    if (uploadNonce) {
+      verifiedUpload = await verifyDirectUpload({
+        nonce: uploadNonce,
+        userId: req.user.id,
+        featureKey: "project_image",
+        resourceType: "project",
+        resourceId: null,
+        context: {},
       });
-    } catch (dbErr) {
-      if (imagePath) {
-        await cleanupProjectFile(imagePath);
-      }
-      throw dbErr;
     }
+
+    // Create the proposal and consume its image authorization atomically.
+    const created = await withTransaction(async (client) => {
+      const project = await createProject(
+        {
+          title,
+          description,
+          region,
+          category,
+          budget: parseFloat(budget),
+          startDate: null,
+          endDate: null,
+          leadUserId: req.user.id,
+          createdBy: req.user.id,
+          proposalSource: "regional_outreach",
+          imagePath: verifiedUpload?.storagePath || null,
+        },
+        client,
+      );
+
+      if (verifiedUpload) {
+        const consumed = await bindAndConsumeDirectUploadAuthorization(
+          client,
+          {
+            nonce: verifiedUpload.nonce,
+            userId: req.user.id,
+            featureKey: "project_image",
+            bucketId: verifiedUpload.bucketId,
+            storagePath: verifiedUpload.storagePath,
+            resourceType: "project",
+            resourceId: project.id,
+          },
+        );
+
+        if (!consumed) {
+          const error = new Error(
+            "The proposal image authorization is invalid or has expired.",
+          );
+          error.status = 409;
+          throw error;
+        }
+      }
+
+      return project;
+    });
 
     await auditLog({
       req,
@@ -457,16 +501,11 @@ export async function actionSubmitRegionalProposal(req, res, next) {
       "Proposal submitted successfully. Awaiting Projects Manager review.",
     );
 
-    res.redirect("/regional/dashboard");
+    return res.redirect("/regional/dashboard");
   } catch (err) {
-    next(err);
+    return next(err);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Regional Reports
-// ---------------------------------------------------------------------------
-
 export async function showRegionalReports(req, res, next) {
   try {
     const { rows } = await query(
@@ -560,15 +599,36 @@ export async function showNewReportForm(req, res, next) {
     }
 
     res.render("regional/report-new", {
-      title: `Submit Report ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â ${region} Region`,
+      title: "Submit Regional Report",
       region,
       layout: "layouts/app",
+      regionalReportSubmissionPage: true,
     });
   } catch (err) {
     next(err);
   }
 }
 
+export async function createRegionalReportUploadAuthorization(req, res, next) {
+  try {
+    const { originalName, fileSizeBytes, mimeType } = req.body || {};
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "regional_report",
+      originalName,
+      fileSizeBytes: Number(fileSizeBytes),
+      mimeType,
+      resourceType: "regional_report",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json(authorization);
+  } catch (err) {
+    return next(err);
+  }
+}
 export async function actionSubmitReport(req, res, next) {
   try {
     const { title, report_type, content } = req.body;
@@ -614,38 +674,62 @@ export async function actionSubmitReport(req, res, next) {
       return res.redirect("/dashboard");
     }
 
-    // Upload the attachment to private storage, if provided.
-    let uploadResult = null;
+    // Verify an optional attachment uploaded directly to private storage.
+    const uploadNonce = String(req.body?.upload_nonce || "").trim();
+    let verifiedUpload = null;
 
-    if (req.file) {
-      uploadResult = await uploadRegionalReportFile(
-        req.user.id,
-        req.file.buffer,
-        req.file.originalname,
-      );
+    if (uploadNonce) {
+      verifiedUpload = await verifyDirectUpload({
+        nonce: uploadNonce,
+        userId: req.user.id,
+        featureKey: "regional_report",
+        resourceType: "regional_report",
+        resourceId: null,
+        context: {},
+      });
     }
 
-    // Create the database record.
-    let report;
+    // Create the report and consume its upload authorization atomically.
+    const report = await withTransaction(async (client) => {
+      const createdReport = await createRegionalReport(
+        {
+          region,
+// Regional Reports
+          title: title.trim(),
+          reportType: report_type,
+          content: content.trim(),
+          filePath: verifiedUpload?.storagePath || null,
+          fileName: verifiedUpload?.originalName || null,
+          submittedBy: req.user.id,
+        },
+        client,
+      );
 
-    try {
-      report = await createRegionalReport({
-        region,
-        title: title.trim(),
-        reportType: report_type,
-        content: content.trim(),
-        filePath: uploadResult?.storagePath || null,
-        fileName: uploadResult?.originalName || null,
-        submittedBy: req.user.id,
-      });
-    } catch (dbErr) {
-      // Prevent orphaned storage objects if database insertion fails.
-      if (uploadResult?.storagePath) {
-        await cleanupRegionalReportFile(uploadResult.storagePath);
+      if (verifiedUpload) {
+        const consumed = await bindAndConsumeDirectUploadAuthorization(
+          client,
+          {
+            nonce: verifiedUpload.nonce,
+            userId: req.user.id,
+            featureKey: "regional_report",
+            bucketId: verifiedUpload.bucketId,
+            storagePath: verifiedUpload.storagePath,
+            resourceType: "regional_report",
+            resourceId: createdReport.id,
+          },
+        );
+
+        if (!consumed) {
+          const error = new Error(
+            "The regional report attachment authorization is invalid or has expired.",
+          );
+          error.status = 409;
+          throw error;
+        }
       }
 
-      throw dbErr;
-    }
+      return createdReport;
+    });
 
     await auditLog({
       req,

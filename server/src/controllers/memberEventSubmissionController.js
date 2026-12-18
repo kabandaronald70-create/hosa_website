@@ -1,6 +1,5 @@
 import {
   addEventSubmissionDocumentWithUploadToken,
-  addEventSubmissionDocument,
   createEventSubmissionUploadToken,
   createEventSubmissionDraft,
   getMyEventSubmission,
@@ -23,7 +22,6 @@ import {
   createEventSubmissionSignedUpload,
   createEventSubmissionSignedUrl,
   sanitizeEventSubmissionFilename,
-  uploadEventSubmissionFile,
   verifyEventSubmissionSignedUpload,
 } from "../services/eventSubmissionFileService.js";
 
@@ -119,107 +117,6 @@ function flashError(req, message) {
 
 function flashSuccess(req, message) {
   req.flash("success", message);
-}
-
-function getUploadedFiles(req) {
-  return {
-    poster: req.files?.poster?.[0] || null,
-    documents: req.files?.supporting_documents || [],
-  };
-}
-
-async function attachOneFile({
-  submissionId,
-  userId,
-  file,
-  documentType,
-}) {
-  const uploaded = await uploadEventSubmissionFile({
-    submissionId,
-    userId,
-    buffer: file.buffer,
-    originalName: file.originalname,
-    documentType,
-  });
-
-  let result;
-
-  try {
-    result = await addEventSubmissionDocument(
-      submissionId,
-      userId,
-      uploaded,
-    );
-  } catch (error) {
-    await cleanupEventSubmissionFile(uploaded.storagePath);
-    throw error;
-  }
-
-  if (!result || result.error || !result.document) {
-    await cleanupEventSubmissionFile(uploaded.storagePath);
-    return result;
-  }
-
-  if (result.replacedStoragePath) {
-    await cleanupEventSubmissionFile(result.replacedStoragePath);
-  }
-
-  return result;
-}
-
-async function attachUploadedFiles(req, submissionId) {
-  const { poster, documents } = getUploadedFiles(req);
-  let attachedCount = 0;
-
-  if (poster) {
-    const result = await attachOneFile({
-      submissionId,
-      userId: req.user.id,
-      file: poster,
-      documentType: "poster",
-    });
-
-    if (!result?.document) return result || { error: "UPLOAD_FAILED" };
-
-    attachedCount += 1;
-  }
-
-  for (const file of documents) {
-    const result = await attachOneFile({
-      submissionId,
-      userId: req.user.id,
-      file,
-      documentType: "supporting_document",
-    });
-
-    if (!result?.document) {
-      return result || { error: "UPLOAD_FAILED" };
-    }
-
-    attachedCount += 1;
-  }
-
-  return { attachedCount };
-}
-
-function handleAttachmentResult(req, result) {
-  if (!result?.error) return false;
-
-  if (result.error === "DOCUMENT_LIMIT_REACHED") {
-    flashError(
-      req,
-      "A submission may contain no more than three supporting documents. Remove an existing document before adding another.",
-    );
-  } else if (result.error === "INVALID_STATUS") {
-    flashError(
-      req,
-      "Attachments can only be changed while the submission is a draft or has requested changes.",
-    );
-  } else {
-    flashError(req, "The attachment could not be saved. Please try again.");
-  }
-
-  return true;
 }
 
 function sendDirectUploadError(res, status, code, message) {
@@ -619,60 +516,6 @@ export function showNewEventSubmissionForm(req, res) {
   return renderForm(res, {});
 }
 
-export async function createMemberEventSubmission(req, res, next) {
-  const parsed = eventSubmissionSchema.safeParse(req.body);
-
-  if (!parsed.success) {
-    const { fieldErrors } = flattenZodError(parsed.error);
-
-    return renderForm(res, {
-      values: req.body,
-      fieldErrors,
-      status: 400,
-    });
-  }
-
-  let submission;
-
-  try {
-    const fields = normalizeEventSubmissionFields(parsed.data);
-
-    submission = await createEventSubmissionDraft(
-      fields,
-      req.user.id,
-    );
-
-    const result = await attachUploadedFiles(req, submission.id);
-
-    if (handleAttachmentResult(req, result)) {
-      return res.redirect(`${submissionUrl(submission.id)}/edit`);
-    }
-
-    flashSuccess(
-      req,
-      "Your event draft has been created. Review it before submitting.",
-    );
-
-    return res.redirect(submissionUrl(submission.id));
-  } catch (error) {
-    logger.error(
-      { err: error, userId: req.user.id },
-      "Member event submission creation failed",
-    );
-
-    if (submission) {
-      flashError(
-        req,
-        "Your draft was created, but an attachment could not be processed. You can retry from the edit page.",
-      );
-
-      return res.redirect(`${submissionUrl(submission.id)}/edit`);
-    }
-
-    return next(error);
-  }
-}
-
 export async function showMemberEventSubmission(req, res, next) {
   try {
     const { id } = req.params;
@@ -728,64 +571,6 @@ export async function showEditMemberEventSubmission(req, res, next) {
     }
 
     return renderForm(res, { submission });
-  } catch (error) {
-    return next(error);
-  }
-}
-
-export async function updateMemberEventSubmission(req, res, next) {
-  const { id } = req.params;
-
-  if (!UUID_PATTERN.test(id || "")) {
-    return res.status(404).type("text/plain").send("Submission not found.");
-  }
-
-  try {
-    const existing = await getMyEventSubmission(id, req.user.id);
-
-    if (!existing) {
-      return res.status(404).type("text/plain").send("Submission not found.");
-    }
-
-    if (!isEditable(existing)) {
-      flashError(req, "This submission can no longer be edited.");
-      return res.redirect(submissionUrl(id));
-    }
-
-    const parsed = eventSubmissionSchema.safeParse(req.body);
-
-    if (!parsed.success) {
-      const { fieldErrors } = flattenZodError(parsed.error);
-
-      return renderForm(res, {
-        submission: existing,
-        values: req.body,
-        fieldErrors,
-        status: 400,
-      });
-    }
-
-    const fields = normalizeEventSubmissionFields(parsed.data);
-
-    const updated = await updateEventSubmissionDraft(
-      id,
-      req.user.id,
-      fields,
-    );
-
-    if (!updated) {
-      flashError(req, "The submission could not be updated.");
-      return res.redirect(submissionUrl(id));
-    }
-
-    const result = await attachUploadedFiles(req, id);
-
-    if (handleAttachmentResult(req, result)) {
-      return res.redirect(`${submissionUrl(id)}/edit`);
-    }
-
-    flashSuccess(req, "Your event draft has been updated.");
-    return res.redirect(submissionUrl(id));
   } catch (error) {
     return next(error);
   }
@@ -851,32 +636,6 @@ export async function resubmitMemberEventSubmission(req, res, next) {
 
     flashSuccess(req, "Your corrected event submission has been resubmitted.");
     return res.redirect(submissionUrl(id));
-  } catch (error) {
-    return next(error);
-  }
-}
-
-export async function uploadMemberEventSubmissionDocuments(req, res, next) {
-  try {
-    const { id } = req.params;
-
-    if (!UUID_PATTERN.test(id || "")) {
-      return res.status(404).type("text/plain").send("Submission not found.");
-    }
-
-    const result = await attachUploadedFiles(req, id);
-
-    if (handleAttachmentResult(req, result)) {
-      return res.redirect(`${submissionUrl(id)}/edit`);
-    }
-
-    if (!result?.attachedCount) {
-      flashError(req, "Select a poster or supporting document to upload.");
-    } else {
-      flashSuccess(req, "Your event attachments have been uploaded.");
-    }
-
-    return res.redirect(`${submissionUrl(id)}/edit`);
   } catch (error) {
     return next(error);
   }

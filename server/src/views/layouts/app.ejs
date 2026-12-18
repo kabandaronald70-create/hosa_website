@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -51,9 +51,28 @@
   <script src="/js/public.js"></script>
   <% if (typeof profileEditPage !== "undefined" && profileEditPage) { %>
     <script src="/js/profile-edit.js" defer></script>
+    <script src="/js/avatar-direct-upload.js" defer></script>
   <% } %>
   <% if (typeof eventSubmissionFormPage !== "undefined" && eventSubmissionFormPage) { %>
     <script src="/js/event-submission-direct-upload.js" defer></script>
+  <% } %>
+  <% if (typeof documentManagementPage !== "undefined" && documentManagementPage) { %>
+    <script src="/js/document-direct-upload.js" defer></script>
+  <% } %>
+  <% if ((typeof businessManagementPage !== "undefined" && businessManagementPage) || (typeof businessEditPage !== "undefined" && businessEditPage)) { %>
+    <script src="/js/business-logo-direct-upload.js" defer></script>
+  <% } %>
+  <% if (typeof contributionSubmissionPage !== "undefined" && contributionSubmissionPage) { %>
+    <script src="/js/contribution-proof-direct-upload.js" defer></script>
+  <% } %>
+  <% if (typeof regionalProposalSubmissionPage !== "undefined" && regionalProposalSubmissionPage) { %>
+    <script src="/js/regional-proposal-direct-upload.js" defer></script>
+  <% } %>
+  <% if (typeof projectManagementPage !== "undefined" && projectManagementPage) { %>
+    <script src="/js/project-direct-upload.js" defer></script>
+  <% } %>
+  <% if (typeof regionalReportSubmissionPage !== "undefined" && regionalReportSubmissionPage) { %>
+    <script src="/js/regional-report-direct-upload.js" defer></script>
   <% } %>
 </body>
 </html>

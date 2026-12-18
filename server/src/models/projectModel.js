@@ -130,7 +130,7 @@ export async function getProjectById(id, { approvedOnly = false } = {}) {
   return rows[0] || null;
 }
 
-export async function createProject(data) {
+export async function createProject(data, client = null) {
   const {
     title,
     description,
@@ -198,6 +198,7 @@ export async function createProject(data) {
       proposalSource,
       approvalStage,
     ],
+    client
   );
 
   return rows[0];
@@ -683,8 +684,11 @@ export async function createAttachment({
   filePath,
   fileName,
   uploadedBy,
+  client = null,
 }) {
-  const { rows } = await query(
+  const executeQuery = client ? client.query.bind(client) : query;
+
+  const { rows } = await executeQuery(
     `INSERT INTO project_attachments
        (
          project_id,
@@ -696,8 +700,7 @@ export async function createAttachment({
        )
      VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING *`,
-    [projectId, title, description, filePath, fileName, uploadedBy],
-  );
+    [projectId, title, description, filePath, fileName, uploadedBy]);
 
   return rows[0];
 }

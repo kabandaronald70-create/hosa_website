@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   getFinanceContributionProof: vi.fn(),
 
   query: vi.fn(),
+  withTransaction: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  bindAndConsumeDirectUploadAuthorization: vi.fn(),
   auditLog: vi.fn(),
 
   notifyExpenseApprovalRequired: vi.fn(),
@@ -28,8 +32,6 @@ const mocks = vi.hoisted(() => ({
 
   listDonationProjects: vi.fn(),
 
-  uploadContributionProofFile: vi.fn(),
-  cleanupContributionProofFile: vi.fn(),
   createContributionProofSignedUrl: vi.fn(),
 }));
 
@@ -54,6 +56,7 @@ vi.mock("../src/models/financeModel.js", () => ({
 
 vi.mock("../src/config/db.js", () => ({
   query: mocks.query,
+  withTransaction: mocks.withTransaction,
 }));
 
 vi.mock("../src/services/auditService.js", () => ({
@@ -72,13 +75,21 @@ vi.mock("../src/models/projectModel.js", () => ({
 }));
 
 vi.mock("../src/services/contributionProofFileService.js", () => ({
-  uploadContributionProofFile: mocks.uploadContributionProofFile,
-  cleanupContributionProofFile: mocks.cleanupContributionProofFile,
   createContributionProofSignedUrl: mocks.createContributionProofSignedUrl,
 }));
 
+
+vi.mock("../src/services/directUploadService.js", () => ({
+  createDirectUploadAuthorization: mocks.createDirectUploadAuthorization,
+  verifyDirectUpload: mocks.verifyDirectUpload,
+}));
+
+vi.mock("../src/models/directUploadAuthorizationModel.js", () => ({
+  bindAndConsumeDirectUploadAuthorization: mocks.bindAndConsumeDirectUploadAuthorization,
+}));
 import {
   actionSubmitContribution,
+  createContributionProofUploadAuthorization,
 
   actionCreatePublicityExpense,
   showMyContributionProof,
@@ -124,20 +135,84 @@ function createMocks({ includeFile = true, body = {} } = {}) {
 }
 
 describe("Finance Controller - Contribution Submission", () => {
+  const transactionClient = { query: vi.fn() };
+
+  const verifiedUpload = {
+    nonce: "upload-nonce",
+    userId: "member-id",
+    featureKey: "contribution_proof",
+    resourceType: "contribution",
+    resourceId: null,
+    context: {},
+    bucketId: "contribution-proofs",
+    storagePath: "member-id/random-proof.jpg",
+    originalName: "payment-slip.jpg",
+    mimeType: "image/jpeg",
+    fileSizeBytes: 1234,
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
 
-    mocks.uploadContributionProofFile.mockResolvedValue({
-      storagePath: "member-id/random-proof.jpg",
-      originalName: "payment-slip.jpg",
+    mocks.withTransaction.mockImplementation(
+      async (callback) => callback(transactionClient),
+    );
+
+    mocks.verifyDirectUpload.mockResolvedValue(verifiedUpload);
+
+    mocks.createContribution.mockResolvedValue({
+      id: "contribution-id",
+      status: "pending",
     });
 
-    mocks.cleanupContributionProofFile.mockResolvedValue(undefined);
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(true);
   });
 
-  it("rejects a contribution when payment proof is missing", async () => {
+  it("creates a contribution proof upload authorization", async () => {
+    const req = {
+      user: { id: "member-id" },
+      body: {
+        originalName: "payment-slip.jpg",
+        fileSizeBytes: 1234,
+        mimeType: "image/jpeg",
+      },
+    };
+
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+
+    const next = vi.fn();
+
+    const authorization = {
+      nonce: "upload-nonce",
+      signedUrl: "https://storage.example/signed-upload",
+    };
+
+    mocks.createDirectUploadAuthorization.mockResolvedValue(authorization);
+
+    await createContributionProofUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "member-id",
+      featureKey: "contribution_proof",
+      originalName: "payment-slip.jpg",
+      fileSizeBytes: 1234,
+      mimeType: "image/jpeg",
+      resourceType: "contribution",
+      resourceId: null,
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(authorization);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rejects a contribution when the upload nonce is missing", async () => {
     const { req, res, next } = createMocks({
-      includeFile: false,
+      body: { upload_nonce: "" },
     });
 
     await actionSubmitContribution(req, res, next);
@@ -148,27 +223,29 @@ describe("Finance Controller - Contribution Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/dashboard/contributions");
-
-    expect(mocks.uploadContributionProofFile).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
     expect(mocks.createContribution).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("saves the uploaded proof details with a successful contribution", async () => {
-    const { req, res, next } = createMocks();
-
-    mocks.createContribution.mockResolvedValue({
-      id: "contribution-id",
-      status: "pending",
+  it("verifies the upload and atomically creates the contribution and consumes authorization", async () => {
+    const { req, res, next } = createMocks({
+      body: { upload_nonce: "upload-nonce" },
     });
 
     await actionSubmitContribution(req, res, next);
 
-    expect(mocks.uploadContributionProofFile).toHaveBeenCalledWith(
-      "member-id",
-      req.file.buffer,
-      "payment-slip.jpg",
-    );
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "upload-nonce",
+      userId: "member-id",
+      featureKey: "contribution_proof",
+      resourceType: "contribution",
+      resourceId: null,
+      context: {},
+    });
+
+    expect(mocks.withTransaction).toHaveBeenCalledTimes(1);
 
     expect(mocks.createContribution).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -176,28 +253,40 @@ describe("Finance Controller - Contribution Submission", () => {
         amount: 25000,
         purpose: "General Fund",
         paymentMethod: "Mobile Money",
-        paymentProofPath: "member-id/random-proof.jpg",
-        paymentProofName: "payment-slip.jpg",
+        paymentProofPath: verifiedUpload.storagePath,
+        paymentProofName: verifiedUpload.originalName,
       }),
+      transactionClient,
     );
 
-    expect(mocks.cleanupContributionProofFile).not.toHaveBeenCalled();
-
-    expect(res.redirect).toHaveBeenCalledWith("/dashboard/contributions");
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).toHaveBeenCalledWith(
+      transactionClient,
+      {
+        nonce: verifiedUpload.nonce,
+        userId: verifiedUpload.userId,
+        featureKey: verifiedUpload.featureKey,
+        bucketId: verifiedUpload.bucketId,
+        storagePath: verifiedUpload.storagePath,
+        resourceType: "contribution",
+        resourceId: "contribution-id",
+      },
+    );
 
     expect(req.flash).toHaveBeenCalledWith(
       "success",
       expect.stringContaining("Treasurer will review"),
     );
 
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/contributions");
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("cleans up the uploaded proof when the selected project is no longer accepting donations", async () => {
+  it("does not consume authorization when the selected project is no longer accepting donations", async () => {
     const projectId = "12345678-1234-1234-1234-123456789012";
 
     const { req, res, next } = createMocks({
       body: {
+        upload_nonce: "upload-nonce",
         purpose: "Project Donation",
         project_id: projectId,
       },
@@ -210,13 +299,12 @@ describe("Finance Controller - Contribution Submission", () => {
     expect(mocks.createContribution).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId,
-        paymentProofPath: "member-id/random-proof.jpg",
+        paymentProofPath: verifiedUpload.storagePath,
       }),
+      transactionClient,
     );
 
-    expect(mocks.cleanupContributionProofFile).toHaveBeenCalledWith(
-      "member-id/random-proof.jpg",
-    );
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).not.toHaveBeenCalled();
 
     expect(req.flash).toHaveBeenCalledWith(
       "error",
@@ -224,43 +312,42 @@ describe("Finance Controller - Contribution Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/dashboard/contributions");
-
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("cleans up the uploaded proof and forwards the original database error", async () => {
-    const { req, res, next } = createMocks();
+  it("forwards database errors without attempting storage cleanup", async () => {
+    const { req, res, next } = createMocks({
+      body: { upload_nonce: "upload-nonce" },
+    });
 
     const databaseError = new Error("Database connection failed");
-
     mocks.createContribution.mockRejectedValue(databaseError);
 
     await actionSubmitContribution(req, res, next);
 
-    expect(mocks.cleanupContributionProofFile).toHaveBeenCalledWith(
-      "member-id/random-proof.jpg",
-    );
-
     expect(next).toHaveBeenCalledWith(databaseError);
-
     expect(res.redirect).not.toHaveBeenCalled();
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).not.toHaveBeenCalled();
   });
 
-  it("does not delete the proof after a successful database save", async () => {
-    const { req, res, next } = createMocks();
-
-    mocks.createContribution.mockResolvedValue({
-      id: "contribution-id",
-      status: "pending",
+  it("rolls back the transaction flow when upload authorization cannot be consumed", async () => {
+    const { req, res, next } = createMocks({
+      body: { upload_nonce: "upload-nonce" },
     });
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(false);
 
     await actionSubmitContribution(req, res, next);
 
-    expect(mocks.uploadContributionProofFile).toHaveBeenCalledTimes(1);
     expect(mocks.createContribution).toHaveBeenCalledTimes(1);
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).toHaveBeenCalledTimes(1);
 
-    expect(mocks.cleanupContributionProofFile).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining("could not be securely confirmed"),
+    );
 
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/contributions");
     expect(next).not.toHaveBeenCalled();
   });
 });

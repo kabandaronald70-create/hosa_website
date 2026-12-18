@@ -10,7 +10,14 @@ import {
   getBusinessById,
   updateBusiness,
 } from "../models/businessModel.js";
-import { uploadBusinessLogo, removeBusinessLogo } from "../services/logoService.js";
+import { removeBusinessLogo, getBusinessLogoPublicUrl } from "../services/logoService.js";
+import { createDirectUploadAuthorization, verifyDirectUpload } from "../services/directUploadService.js";
+import {
+  bindAndConsumeDirectUploadAuthorization,
+  consumeDirectUploadAuthorization,
+} from "../models/directUploadAuthorizationModel.js";
+import { withTransaction } from "../config/db.js";
+import { logger } from "../utils/logger.js";
 import {
   getActiveCampaign,
   getCampaignBusinesses,
@@ -86,6 +93,7 @@ export async function showMyBusinesses(req, res, next) {
       categories: CATEGORIES,
       canSubmit,
       waitDays,
+      businessManagementPage: true,
       layout: "layouts/app",
     });
   } catch (err) {
@@ -93,9 +101,88 @@ export async function showMyBusinesses(req, res, next) {
   }
 }
 
+export async function createBusinessLogoUploadAuthorization(req, res, next) {
+  try {
+    const recentlyPosted = await hasPostedRecently(req.user.id);
+
+    if (recentlyPosted) {
+      return res.status(429).json({
+        ok: false,
+        message: "You can only submit one business per month. Please try again in 30 days.",
+      });
+    }
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "business_logo",
+      originalName: req.body.originalName,
+      fileSizeBytes: req.body.fileSizeBytes,
+      mimeType: req.body.mimeType,
+      resourceType: "business",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    logger.error({ err }, "Business logo upload authorization failed");
+    return next(err);
+  }
+}
+
+export async function createBusinessEditLogoUploadAuthorization(req, res, next) {
+  try {
+    const business = await getBusinessById(req.params.id);
+
+    if (!business || business.user_id !== req.user.id) {
+      return res.status(404).json({
+        ok: false,
+        message: "Business not found or you don't have permission.",
+      });
+    }
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "business_logo",
+      originalName: req.body.originalName,
+      fileSizeBytes: req.body.fileSizeBytes,
+      mimeType: req.body.mimeType,
+      resourceType: "business",
+      resourceId: business.id,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    logger.error({ err }, "Business logo replacement authorization failed");
+    return next(err);
+  }
+}
+
 export async function actionCreateBusiness(req, res, next) {
   try {
     const recentlyPosted = await hasPostedRecently(req.user.id);
+
     if (recentlyPosted) {
       req.flash(
         "error",
@@ -104,21 +191,70 @@ export async function actionCreateBusiness(req, res, next) {
       return res.redirect("/dashboard/businesses");
     }
 
-    let logoUrl = null;
-    if (req.file) {
-      logoUrl = await uploadBusinessLogo(
-        req.user.id,
-        req.file.buffer,
-        req.file.mimetype,
-        req.file.originalname,
-      );
-    }
+    const {
+      name,
+      category,
+      description,
+      location,
+      website,
+      phone,
+      email,
+      upload_nonce: uploadNonce,
+    } = req.body;
 
-    const { name, category, description, location, website, phone, email } =
-      req.body;
+    let business;
 
-    try {
-      const business = await createBusiness({
+    if (uploadNonce) {
+      const verified = await verifyDirectUpload({
+        nonce: uploadNonce,
+        userId: req.user.id,
+        featureKey: "business_logo",
+        resourceType: "business",
+        resourceId: null,
+        context: {},
+      });
+
+      const logoUrl = getBusinessLogoPublicUrl(verified.storagePath);
+
+      business = await withTransaction(async (client) => {
+        const created = await createBusiness({
+          userId: req.user.id,
+          name,
+          category,
+          description,
+          location,
+          website,
+          phone,
+          email,
+          logoPath: logoUrl,
+        }, client);
+
+        if (!created) {
+          const error = new Error("Business creation did not return a saved record.");
+          error.status = 500;
+          throw error;
+        }
+
+        const consumed = await bindAndConsumeDirectUploadAuthorization(client, {
+          nonce: verified.nonce,
+          userId: req.user.id,
+          featureKey: "business_logo",
+          bucketId: verified.bucketId,
+          storagePath: verified.storagePath,
+          resourceType: "business",
+          resourceId: created.id,
+        });
+
+        if (!consumed) {
+          const error = new Error("The business logo authorization is invalid or has expired.");
+          error.status = 409;
+          throw error;
+        }
+
+        return created;
+      });
+    } else {
+      business = await createBusiness({
         userId: req.user.id,
         name,
         category,
@@ -127,7 +263,7 @@ export async function actionCreateBusiness(req, res, next) {
         website,
         phone,
         email,
-        logoPath: logoUrl,
+        logoPath: null,
       });
 
       if (!business) {
@@ -135,23 +271,20 @@ export async function actionCreateBusiness(req, res, next) {
         error.status = 500;
         throw error;
       }
-    } catch (err) {
-      if (logoUrl) {
-        await removeBusinessLogo(logoUrl, req.user.id);
-      }
-      throw err;
     }
 
     req.flash("success", "Business submitted! It is pending admin approval.");
-    res.redirect("/dashboard/businesses");
+    return res.redirect("/dashboard/businesses");
   } catch (err) {
     next(err);
   }
 }
+
 // --- Edit Business ---
 export async function showEditBusinessForm(req, res, next) {
   try {
     const business = await getBusinessById(req.params.id);
+
     if (!business || business.user_id !== req.user.id) {
       req.flash("error", "Business not found or you don't have permission.");
       return res.redirect("/dashboard/businesses");
@@ -161,6 +294,7 @@ export async function showEditBusinessForm(req, res, next) {
       title: "Edit Business",
       business,
       categories: CATEGORIES,
+      businessEditPage: true,
       layout: "layouts/app",
     });
   } catch (err) {
@@ -171,42 +305,88 @@ export async function showEditBusinessForm(req, res, next) {
 export async function actionUpdateBusiness(req, res, next) {
   try {
     const business = await getBusinessById(req.params.id);
+
     if (!business || business.user_id !== req.user.id) {
       req.flash("error", "Permission denied.");
       return res.redirect("/dashboard/businesses");
     }
 
     const previousLogoPath = business.logo_path;
-    let logoPath = previousLogoPath;
+    const {
+      name,
+      category,
+      description,
+      location,
+      website,
+      phone,
+      email,
+      upload_nonce: uploadNonce,
+    } = req.body;
+
+    const updateData = {
+      name,
+      category,
+      description,
+      location,
+      website,
+      phone,
+      email,
+      logoPath: previousLogoPath,
+    };
+
+    let updatedBusiness;
     let newLogoUrl = null;
 
-    if (req.file) {
-      newLogoUrl = await uploadBusinessLogo(
-        req.user.id,
-        req.file.buffer,
-        req.file.mimetype,
-        req.file.originalname,
-      );
-      logoPath = newLogoUrl;
-    }
+    if (uploadNonce) {
+      const verified = await verifyDirectUpload({
+        nonce: uploadNonce,
+        userId: req.user.id,
+        featureKey: "business_logo",
+        resourceType: "business",
+        resourceId: business.id,
+        context: {},
+      });
 
-    const { name, category, description, location, website, phone, email } =
-      req.body;
+      newLogoUrl = getBusinessLogoPublicUrl(verified.storagePath);
+      updateData.logoPath = newLogoUrl;
 
-    try {
-      const updatedBusiness = await updateBusiness(
+      updatedBusiness = await withTransaction(async (client) => {
+        const updated = await updateBusiness(
+          req.params.id,
+          req.user.id,
+          updateData,
+          client,
+        );
+
+        if (!updated) {
+          const error = new Error("Business update did not return a saved record.");
+          error.status = 500;
+          throw error;
+        }
+
+        const consumed = await consumeDirectUploadAuthorization(client, {
+          nonce: verified.nonce,
+          userId: req.user.id,
+          featureKey: "business_logo",
+          bucketId: verified.bucketId,
+          storagePath: verified.storagePath,
+          resourceType: "business",
+          resourceId: business.id,
+        });
+
+        if (!consumed) {
+          const error = new Error("The business logo authorization is invalid or has expired.");
+          error.status = 409;
+          throw error;
+        }
+
+        return updated;
+      });
+    } else {
+      updatedBusiness = await updateBusiness(
         req.params.id,
         req.user.id,
-        {
-          name,
-          category,
-          description,
-          location,
-          website,
-          phone,
-          email,
-          logoPath,
-        },
+        updateData,
       );
 
       if (!updatedBusiness) {
@@ -214,11 +394,6 @@ export async function actionUpdateBusiness(req, res, next) {
         error.status = 500;
         throw error;
       }
-    } catch (err) {
-      if (newLogoUrl) {
-        await removeBusinessLogo(newLogoUrl, req.user.id);
-      }
-      throw err;
     }
 
     if (newLogoUrl && previousLogoPath && previousLogoPath !== newLogoUrl) {
@@ -226,7 +401,7 @@ export async function actionUpdateBusiness(req, res, next) {
     }
 
     req.flash("success", "Business updated! It is pending admin re-approval.");
-    res.redirect("/dashboard/businesses");
+    return res.redirect("/dashboard/businesses");
   } catch (err) {
     next(err);
   }

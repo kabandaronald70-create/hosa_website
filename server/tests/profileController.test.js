@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getProfileByUserId: vi.fn(),
+  replaceAvatarPath: vi.fn(),
   getPublicAvatarProfileByUserId: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  consumeDirectUploadAuthorization: vi.fn(),
+  withTransaction: vi.fn(),
+  removeStoredAvatarQuietly: vi.fn(),
   profileCompletion: vi.fn(),
   saveMemberProfile: vi.fn(),
   invalidateOtherSessions: vi.fn(),
@@ -19,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/models/profileModel.js", () => ({
   getProfileByUserId: mocks.getProfileByUserId,
+  replaceAvatarPath: mocks.replaceAvatarPath,
   getPublicAvatarProfileByUserId: mocks.getPublicAvatarProfileByUserId,
   profileCompletion: mocks.profileCompletion,
 }));
@@ -35,10 +42,21 @@ vi.mock("../src/services/avatarService.js", () => ({
   uploadUserAvatar: mocks.uploadUserAvatar,
   deleteUserAvatar: mocks.deleteUserAvatar,
   signAvatarPath: mocks.signAvatarPath,
+  removeStoredAvatarQuietly: mocks.removeStoredAvatarQuietly,
+}));
+
+vi.mock("../src/services/directUploadService.js", () => ({
+  createDirectUploadAuthorization: mocks.createDirectUploadAuthorization,
+  verifyDirectUpload: mocks.verifyDirectUpload,
+}));
+
+vi.mock("../src/models/directUploadAuthorizationModel.js", () => ({
+  consumeDirectUploadAuthorization: mocks.consumeDirectUploadAuthorization,
 }));
 
 vi.mock("../src/config/db.js", () => ({
   query: mocks.query,
+  withTransaction: mocks.withTransaction,
 }));
 
 vi.mock("../src/models/userModel.js", () => ({
@@ -66,6 +84,8 @@ import {
   showChangePassword,
   submitChangePassword,
   serveAvatar,
+  createAvatarUploadAuthorization,
+  uploadAvatar,
 } from "../src/controllers/profileController.js";
 
 const validBody = {
@@ -94,6 +114,7 @@ function createMocks({ body = validBody } = {}) {
     render: vi.fn(),
     redirect: vi.fn(),
     status: vi.fn(),
+    json: vi.fn(),
     set: vi.fn(),
     type: vi.fn(),
     send: vi.fn(),
@@ -591,6 +612,118 @@ describe("Avatar controller", () => {
     mocks.signAvatarPath.mockResolvedValue(
       "https://storage.example.com/signed-avatar",
     );
+
+    mocks.createDirectUploadAuthorization.mockResolvedValue({
+      nonce: "upload-nonce",
+      signedUrl: "https://storage.example.com/signed-upload",
+      expiresIn: 600,
+    });
+
+    mocks.verifyDirectUpload.mockResolvedValue({
+      nonce: "upload-nonce",
+      userId: "member-id",
+      featureKey: "avatar",
+      bucketId: "avatars",
+      storagePath: "member-id/new-avatar.webp",
+      resourceType: "profile",
+      resourceId: "member-id",
+      context: {},
+    });
+
+    mocks.consumeDirectUploadAuthorization.mockResolvedValue(true);
+
+    mocks.replaceAvatarPath.mockResolvedValue({
+      user_id: "member-id",
+      avatar_path: "member-id/new-avatar.webp",
+      previous_avatar_path: "member-id/old-avatar.webp",
+    });
+
+    mocks.removeStoredAvatarQuietly.mockResolvedValue(undefined);
+
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback({ query: vi.fn() }),
+    );
+  });
+
+  it("creates an avatar upload authorization for the authenticated member", async () => {
+    const { req, res, next } = createMocks({
+      body: {
+        originalName: "portrait.webp",
+        fileSizeBytes: 120000,
+        mimeType: "image/webp",
+      },
+    });
+
+    await createAvatarUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "member-id",
+      featureKey: "avatar",
+      originalName: "portrait.webp",
+      fileSizeBytes: 120000,
+      mimeType: "image/webp",
+      resourceType: "profile",
+      resourceId: "member-id",
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({
+      ok: true,
+      nonce: "upload-nonce",
+      signedUrl: "https://storage.example.com/signed-upload",
+      expiresIn: 600,
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns client errors when avatar authorization creation fails", async () => {
+    const error = new Error("Avatar exceeds the permitted file size.");
+    error.status = 413;
+
+    mocks.createDirectUploadAuthorization.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks();
+
+    await createAvatarUploadAuthorization(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json).toHaveBeenCalledWith({
+      ok: false,
+      message: error.message,
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("forwards unexpected avatar authorization errors", async () => {
+    const error = new Error("Authorization database unavailable");
+
+    mocks.createDirectUploadAuthorization.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks();
+
+    await createAvatarUploadAuthorization(req, res, next);
+
+    expect(mocks.loggerError).toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it("rejects avatar submission when the upload nonce is missing", async () => {
+    const { req, res, next } = createMocks({
+      body: { nonce: "   " },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      "Your upload authorization is missing. Please try again.",
+    );
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/profile");
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("uses the private profile lookup for the member's own avatar", async () => {
@@ -697,6 +830,130 @@ describe("Avatar controller", () => {
     expect(res.send).toHaveBeenCalledWith("Storage error");
 
     expect(res.redirect).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("verifies and replaces an avatar inside one transaction", async () => {
+    const client = { query: vi.fn() };
+
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback(client),
+    );
+
+    const { req, res, next } = createMocks({
+      body: { nonce: "  upload-nonce  " },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "upload-nonce",
+      userId: "member-id",
+      featureKey: "avatar",
+      resourceType: "profile",
+      resourceId: "member-id",
+      context: {},
+    });
+
+    expect(mocks.withTransaction).toHaveBeenCalledTimes(1);
+
+    expect(mocks.consumeDirectUploadAuthorization).toHaveBeenCalledWith(
+      client,
+      {
+        nonce: "upload-nonce",
+        userId: "member-id",
+        featureKey: "avatar",
+        bucketId: "avatars",
+        storagePath: "member-id/new-avatar.webp",
+        resourceType: "profile",
+        resourceId: "member-id",
+      },
+    );
+
+    expect(mocks.replaceAvatarPath).toHaveBeenCalledWith(
+      "member-id",
+      "member-id/new-avatar.webp",
+      { client },
+    );
+
+    expect(mocks.removeStoredAvatarQuietly).toHaveBeenCalledWith(
+      "member-id/old-avatar.webp",
+    );
+
+    expect(req.flash).toHaveBeenCalledWith("success", "Avatar updated.");
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/profile");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("does not delete an upload when another request has consumed its authorization", async () => {
+    mocks.consumeDirectUploadAuthorization.mockResolvedValue(false);
+
+    const { req, res, next } = createMocks({
+      body: { nonce: "upload-nonce" },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(mocks.replaceAvatarPath).not.toHaveBeenCalled();
+    expect(mocks.removeStoredAvatarQuietly).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining("expired or has already been used"),
+    );
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/profile");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("does not immediately delete the upload when the member profile cannot be replaced", async () => {
+    mocks.replaceAvatarPath.mockResolvedValue(null);
+
+    const { req, res, next } = createMocks({
+      body: { nonce: "upload-nonce" },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(mocks.removeStoredAvatarQuietly).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      "Your member profile could not be found.",
+    );
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/profile");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("does not immediately delete the upload when the database transaction fails", async () => {
+    const error = new Error("Database transaction failed");
+
+    mocks.withTransaction.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks({
+      body: { nonce: "upload-nonce" },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(mocks.removeStoredAvatarQuietly).not.toHaveBeenCalled();
+    expect(mocks.loggerError).toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("does not remove the previous avatar when the replacement has no previous path", async () => {
+    mocks.replaceAvatarPath.mockResolvedValue({
+      user_id: "member-id",
+      avatar_path: "member-id/new-avatar.webp",
+      previous_avatar_path: null,
+    });
+
+    const { req, res, next } = createMocks({
+      body: { nonce: "upload-nonce" },
+    });
+
+    await uploadAvatar(req, res, next);
+
+    expect(mocks.removeStoredAvatarQuietly).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith("/dashboard/profile");
     expect(next).not.toHaveBeenCalled();
   });
 

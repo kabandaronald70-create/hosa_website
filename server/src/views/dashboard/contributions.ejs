@@ -15,12 +15,13 @@
       Verified project donations update the selected project's funds raised and progress.
     </p>
 
-    <form
+<form data-contribution-direct-upload
+      data-upload-authorization-url="/dashboard/contributions/upload-authorization"
       method="POST"
       action="/dashboard/contributions"
-      enctype="multipart/form-data"
     >
       <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+      <input type="hidden" name="upload_nonce" value="" data-contribution-upload-nonce>
 
       <div class="responsive-fields" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3);">
         <div class="field">
@@ -114,7 +115,7 @@
         <input
           type="file"
           id="payment-proof"
-          name="payment_proof"
+          data-contribution-file-input
           accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
           required
         >
@@ -123,6 +124,7 @@
           Required. Upload a clear image of your payment slip or receipt.
           Accepted formats: JPG, JPEG, PNG and WebP. Maximum size: 5 MB.
         </span>
+        <p data-contribution-upload-status role="status" aria-live="polite"></p>
 
         <p style="font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-2);">
           Your payment evidence is stored privately and can only be accessed by you
@@ -133,6 +135,7 @@
       <button
         type="submit"
         class="btn btn--primary"
+        data-contribution-submit
         style="width: 100%; margin-top: var(--space-3);"
       >
         Submit Contribution

@@ -3,13 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   createRegionalReport: vi.fn(),
-  uploadRegionalReportFile: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  withTransaction: vi.fn(),
+  bindAndConsumeDirectUploadAuthorization: vi.fn(),
   cleanupRegionalReportFile: vi.fn(),
   auditLog: vi.fn(),
+  transactionClient: {},
 }));
 
 vi.mock("../src/config/db.js", () => ({
   query: mocks.query,
+  withTransaction: mocks.withTransaction,
 }));
 
 vi.mock("../src/models/projectModel.js", () => ({
@@ -33,19 +38,40 @@ vi.mock("../src/models/regionalModel.js", () => ({
 }));
 
 vi.mock("../src/services/regionalReportFileService.js", () => ({
-  uploadRegionalReportFile: mocks.uploadRegionalReportFile,
   cleanupRegionalReportFile: mocks.cleanupRegionalReportFile,
   createRegionalReportSignedUrl: vi.fn(),
 }));
 
-import { actionSubmitReport } from "../src/controllers/regionalController.js";
+vi.mock("../src/services/directUploadService.js", () => ({
+  createDirectUploadAuthorization: mocks.createDirectUploadAuthorization,
+  verifyDirectUpload: mocks.verifyDirectUpload,
+}));
 
-function createMocks({
-  file = {
-    buffer: Buffer.from("%PDF-1.7 test document"),
-    originalname: "monthly-report.pdf",
-  },
-} = {}) {
+vi.mock("../src/models/directUploadAuthorizationModel.js", () => ({
+  bindAndConsumeDirectUploadAuthorization:
+    mocks.bindAndConsumeDirectUploadAuthorization,
+}));
+
+import {
+  actionSubmitReport,
+  createRegionalReportUploadAuthorization,
+} from "../src/controllers/regionalController.js";
+
+const verifiedUpload = {
+  nonce: "upload-nonce",
+  userId: "officer-123",
+  featureKey: "regional_report",
+  resourceType: "regional_report",
+  resourceId: null,
+  context: {},
+  bucketId: "regional-reports",
+  storagePath: "officer-123/random-file.pdf",
+  originalName: "monthly-report.pdf",
+  mimeType: "application/pdf",
+  fileSizeBytes: 12345,
+};
+
+function createMocks({ uploadNonce = "upload-nonce" } = {}) {
   const req = {
     user: {
       id: "officer-123",
@@ -54,12 +80,14 @@ function createMocks({
       title: "Monthly Report",
       report_type: "Monthly Report",
       content: "Monthly regional activities.",
+      upload_nonce: uploadNonce,
     },
-    file,
   };
 
   const res = {
     redirect: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
   };
 
   const next = vi.fn();
@@ -81,44 +109,101 @@ describe("Regional Report Submission", () => {
       ],
     });
 
-    mocks.uploadRegionalReportFile.mockResolvedValue({
-      storagePath: "officer-123/random-file.pdf",
-      originalName: "monthly-report.pdf",
-    });
-
     mocks.createRegionalReport.mockResolvedValue({
       id: "report-123",
     });
 
-    mocks.cleanupRegionalReportFile.mockResolvedValue(undefined);
+    mocks.createDirectUploadAuthorization.mockResolvedValue({
+      nonce: "upload-nonce",
+      signedUrl: "https://storage.example/signed-upload",
+      expiresIn: 600,
+    });
 
+    mocks.verifyDirectUpload.mockResolvedValue(verifiedUpload);
+
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback(mocks.transactionClient),
+    );
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(true);
+
+    mocks.cleanupRegionalReportFile.mockResolvedValue(undefined);
     mocks.auditLog.mockResolvedValue(undefined);
   });
 
-  it("submits a report with an attachment successfully", async () => {
+  it("creates a regional report upload authorization", async () => {
+    const { req, res, next } = createMocks();
+
+    req.body = {
+      originalName: "monthly-report.pdf",
+      fileSizeBytes: 12345,
+      mimeType: "application/pdf",
+    };
+
+    await createRegionalReportUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "officer-123",
+      featureKey: "regional_report",
+      originalName: "monthly-report.pdf",
+      fileSizeBytes: 12345,
+      mimeType: "application/pdf",
+      resourceType: "regional_report",
+      resourceId: null,
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nonce: "upload-nonce",
+        signedUrl: "https://storage.example/signed-upload",
+      }),
+    );
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("submits a report with a verified attachment successfully", async () => {
     const { req, res, next } = createMocks();
 
     await actionSubmitReport(req, res, next);
 
-    expect(mocks.query).toHaveBeenCalledOnce();
-
-    expect(mocks.uploadRegionalReportFile).toHaveBeenCalledWith(
-      "officer-123",
-      req.file.buffer,
-      "monthly-report.pdf",
-    );
-
-    expect(mocks.createRegionalReport).toHaveBeenCalledWith({
-      region: "Central",
-      title: "Monthly Report",
-      reportType: "Monthly Report",
-      content: "Monthly regional activities.",
-      filePath: "officer-123/random-file.pdf",
-      fileName: "monthly-report.pdf",
-      submittedBy: "officer-123",
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "upload-nonce",
+      userId: "officer-123",
+      featureKey: "regional_report",
+      resourceType: "regional_report",
+      resourceId: null,
+      context: {},
     });
 
-    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).toHaveBeenCalledOnce();
+
+    expect(mocks.createRegionalReport).toHaveBeenCalledWith(
+      {
+        region: "Central",
+        title: "Monthly Report",
+        reportType: "Monthly Report",
+        content: "Monthly regional activities.",
+        filePath: "officer-123/random-file.pdf",
+        fileName: "monthly-report.pdf",
+        submittedBy: "officer-123",
+      },
+      mocks.transactionClient,
+    );
+
+    expect(
+      mocks.bindAndConsumeDirectUploadAuthorization,
+    ).toHaveBeenCalledWith(mocks.transactionClient, {
+      nonce: "upload-nonce",
+      userId: "officer-123",
+      featureKey: "regional_report",
+      bucketId: "regional-reports",
+      storagePath: "officer-123/random-file.pdf",
+      resourceType: "regional_report",
+      resourceId: "report-123",
+    });
 
     expect(mocks.auditLog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -133,58 +218,100 @@ describe("Regional Report Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/regional/reports");
-
+    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("removes the uploaded attachment when database insertion fails", async () => {
-    const { req, res, next } = createMocks();
-
-    const databaseError = new Error("Database insertion failed");
-
-    mocks.createRegionalReport.mockRejectedValueOnce(databaseError);
-
-    await actionSubmitReport(req, res, next);
-
-    expect(mocks.uploadRegionalReportFile).toHaveBeenCalledOnce();
-
-    expect(mocks.cleanupRegionalReportFile).toHaveBeenCalledWith(
-      "officer-123/random-file.pdf",
-    );
-
-    expect(next).toHaveBeenCalledWith(databaseError);
-
-    expect(mocks.auditLog).not.toHaveBeenCalled();
-
-    expect(res.redirect).not.toHaveBeenCalled();
-  });
-
-  it("does not attempt attachment cleanup when no file was uploaded", async () => {
+  it("submits a report without an optional attachment", async () => {
     const { req, res, next } = createMocks({
-      file: null,
+      uploadNonce: "",
     });
 
-    const databaseError = new Error("Database insertion failed");
-
-    mocks.createRegionalReport.mockRejectedValueOnce(databaseError);
-
     await actionSubmitReport(req, res, next);
 
-    expect(mocks.uploadRegionalReportFile).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
 
     expect(mocks.createRegionalReport).toHaveBeenCalledWith(
       expect.objectContaining({
         filePath: null,
         fileName: null,
       }),
+      mocks.transactionClient,
     );
 
-    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
+    expect(
+      mocks.bindAndConsumeDirectUploadAuthorization,
+    ).not.toHaveBeenCalled();
 
-    expect(next).toHaveBeenCalledWith(databaseError);
+    expect(mocks.auditLog).toHaveBeenCalledOnce();
+    expect(res.redirect).toHaveBeenCalledWith("/regional/reports");
+    expect(next).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid report type before uploading", async () => {
+  it("rejects an invalid or expired upload authorization", async () => {
+    const { req, res, next } = createMocks();
+
+    const authorizationError = new Error(
+      "The regional report attachment authorization is invalid or has expired.",
+    );
+
+    mocks.verifyDirectUpload.mockRejectedValueOnce(authorizationError);
+
+    await actionSubmitReport(req, res, next);
+
+    expect(mocks.createRegionalReport).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
+
+    expect(next).toHaveBeenCalledWith(authorizationError);
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("rejects a report when authorization consumption fails", async () => {
+    const { req, res, next } = createMocks();
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValueOnce(false);
+
+    await actionSubmitReport(req, res, next);
+
+    expect(mocks.createRegionalReport).toHaveBeenCalledOnce();
+    expect(
+      mocks.bindAndConsumeDirectUploadAuthorization,
+    ).toHaveBeenCalledOnce();
+
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 409,
+        message: expect.stringContaining("authorization is invalid or has expired"),
+      }),
+    );
+
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("does not delete an uploaded object when the database transaction fails", async () => {
+    const { req, res, next } = createMocks();
+
+    const databaseError = new Error("Database transaction failed");
+
+    mocks.withTransaction.mockRejectedValueOnce(databaseError);
+
+    await actionSubmitReport(req, res, next);
+
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledOnce();
+    expect(mocks.createRegionalReport).not.toHaveBeenCalled();
+    expect(mocks.cleanupRegionalReportFile).not.toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+
+    expect(next).toHaveBeenCalledWith(databaseError);
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid report type before querying the officer assignment", async () => {
     const { req, res, next } = createMocks();
 
     req.body.report_type = "Unknown Report";
@@ -197,17 +324,13 @@ describe("Regional Report Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/regional/reports/new");
-
     expect(mocks.query).not.toHaveBeenCalled();
-
-    expect(mocks.uploadRegionalReportFile).not.toHaveBeenCalled();
-
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
     expect(mocks.createRegionalReport).not.toHaveBeenCalled();
-
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("rejects an empty report title before uploading", async () => {
+  it("rejects an empty report title before querying the officer assignment", async () => {
     const { req, res, next } = createMocks();
 
     req.body.title = "   ";
@@ -220,11 +343,9 @@ describe("Regional Report Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/regional/reports/new");
-
     expect(mocks.query).not.toHaveBeenCalled();
-
-    expect(mocks.uploadRegionalReportFile).not.toHaveBeenCalled();
-
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+    expect(mocks.createRegionalReport).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -243,11 +364,8 @@ describe("Regional Report Submission", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/dashboard");
-
-    expect(mocks.uploadRegionalReportFile).not.toHaveBeenCalled();
-
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
     expect(mocks.createRegionalReport).not.toHaveBeenCalled();
-
     expect(next).not.toHaveBeenCalled();
   });
 });

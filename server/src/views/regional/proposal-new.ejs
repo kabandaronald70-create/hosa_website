@@ -16,9 +16,11 @@
   <form
     method="post"
     action="/regional/proposals"
-    enctype="multipart/form-data"
+    data-regional-proposal-direct-upload
+    data-upload-authorization-url="/regional/proposals/upload-authorization"
   >
     <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>" />
+    <input type="hidden" name="upload_nonce" value="" data-regional-proposal-upload-nonce />
 
     <div class="field">
       <label>Project Title</label>
@@ -63,7 +65,8 @@
 
     <div class="field">
       <label>Project Cover Image (Optional)</label>
-      <input type="file" name="image" accept="image/*" />
+      <input type="file" accept="image/jpeg,image/png,image/webp" data-regional-proposal-file-input />
+      <p data-regional-proposal-upload-status aria-live="polite" class="form-help"></p>
     </div>
 
     <div

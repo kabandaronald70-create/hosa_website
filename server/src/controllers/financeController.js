@@ -16,18 +16,19 @@ import {
   getFinanceContributionProof,
   listExpensesForChairpersonReview,
 } from "../models/financeModel.js";
-import { query } from "../config/db.js";
+import { query, withTransaction } from "../config/db.js";
 import { auditLog } from "../services/auditService.js";
 import {
   notifyExpenseApprovalRequired,
   notifyExpenseApprovalDecision,
 } from "../services/notificationsService.js";
 import { listDonationProjects } from "../models/projectModel.js";
+import { createContributionProofSignedUrl } from "../services/contributionProofFileService.js";
 import {
-  uploadContributionProofFile,
-  cleanupContributionProofFile,
-  createContributionProofSignedUrl,
-} from "../services/contributionProofFileService.js";
+  createDirectUploadAuthorization,
+  verifyDirectUpload,
+} from "../services/directUploadService.js";
+import { bindAndConsumeDirectUploadAuthorization } from "../models/directUploadAuthorizationModel.js";
 
 function toCsvCell(value) {
   let text = value == null ? "" : String(value);
@@ -558,6 +559,7 @@ export async function showMyContributions(req, res, next) {
       projects,
       preselectedPurpose,
       preselectedProjectId: preselectedProject?.id || "",
+      contributionSubmissionPage: true,
       layout: "layouts/app",
     });
   } catch (err) {
@@ -624,11 +626,45 @@ export async function showFinanceContributionProof(req, res, next) {
 // Submit Member Contribution
 // ---------------------------------------------------------------------------
 
-export async function actionSubmitContribution(req, res, next) {
-  let uploadedProof = null;
-
+export async function createContributionProofUploadAuthorization(
+  req,
+  res,
+  next,
+) {
   try {
-    const { amount, purpose, payment_method, reference, project_id } = req.body;
+    const { originalName, fileSizeBytes, mimeType } = req.body || {};
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "contribution_proof",
+      originalName,
+      fileSizeBytes: Number(fileSizeBytes),
+      mimeType,
+      resourceType: "contribution",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json(authorization);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Submit Member Contribution
+// ---------------------------------------------------------------------------
+
+export async function actionSubmitContribution(req, res, next) {
+  try {
+    const {
+      amount,
+      purpose,
+      payment_method,
+      reference,
+      project_id,
+      upload_nonce,
+    } = req.body;
 
     const parsedAmount = Number(amount);
 
@@ -669,8 +705,7 @@ export async function actionSubmitContribution(req, res, next) {
       return res.redirect("/dashboard/contributions");
     }
 
-    // Every member contribution must include payment evidence.
-    if (!req.file) {
+    if (typeof upload_nonce !== "string" || !upload_nonce.trim()) {
       req.flash(
         "error",
         "Upload an image of your payment slip or receipt before submitting.",
@@ -678,39 +713,62 @@ export async function actionSubmitContribution(req, res, next) {
       return res.redirect("/dashboard/contributions");
     }
 
-    // Validate the actual image content and upload it privately.
-    uploadedProof = await uploadContributionProofFile(
-      req.user.id,
-      req.file.buffer,
-      req.file.originalname,
-    );
-
-    const contribution = await createContribution({
+    const verifiedUpload = await verifyDirectUpload({
+      nonce: upload_nonce,
       userId: req.user.id,
-      amount: parsedAmount,
-      purpose,
-      paymentMethod: payment_method,
-      reference,
-      projectId: purpose === "Project Donation" ? project_id : null,
-      paymentProofPath: uploadedProof.storagePath,
-      paymentProofName: uploadedProof.originalName,
+      featureKey: "contribution_proof",
+      resourceType: "contribution",
+      resourceId: null,
+      context: {},
+    });
+
+    const contribution = await withTransaction(async (client) => {
+      const created = await createContribution(
+        {
+          userId: req.user.id,
+          amount: parsedAmount,
+          purpose,
+          paymentMethod: payment_method,
+          reference,
+          projectId: purpose === "Project Donation" ? project_id : null,
+          paymentProofPath: verifiedUpload.storagePath,
+          paymentProofName: verifiedUpload.originalName,
+        },
+        client,
+      );
+
+      if (!created) {
+        return null;
+      }
+
+      const consumed = await bindAndConsumeDirectUploadAuthorization(client, {
+        nonce: verifiedUpload.nonce,
+        userId: verifiedUpload.userId,
+        featureKey: verifiedUpload.featureKey,
+        bucketId: verifiedUpload.bucketId,
+        storagePath: verifiedUpload.storagePath,
+        resourceType: "contribution",
+        resourceId: created.id,
+      });
+
+      if (!consumed) {
+        const error = new Error(
+          "The payment proof authorization could not be consumed.",
+        );
+        error.code = "UPLOAD_AUTHORIZATION_CONFLICT";
+        throw error;
+      }
+
+      return created;
     });
 
     if (!contribution) {
-      await cleanupContributionProofFile(uploadedProof.storagePath);
-      uploadedProof = null;
-
       req.flash(
         "error",
         "That project is no longer accepting donations. Select an approved project and try again.",
       );
-
       return res.redirect("/dashboard/contributions");
     }
-
-    // The database record now owns the uploaded proof.
-    // Do not remove it after successful submission.
-    uploadedProof = null;
 
     req.flash(
       "success",
@@ -719,16 +777,17 @@ export async function actionSubmitContribution(req, res, next) {
 
     return res.redirect("/dashboard/contributions");
   } catch (err) {
-    // If the database operation fails after the file upload,
-    // remove the unreferenced storage object.
-    if (uploadedProof?.storagePath) {
-      await cleanupContributionProofFile(uploadedProof.storagePath);
+    if (err.code === "UPLOAD_AUTHORIZATION_CONFLICT") {
+      req.flash(
+        "error",
+        "Your payment proof could not be securely confirmed. Please upload it again and resubmit.",
+      );
+      return res.redirect("/dashboard/contributions");
     }
 
     next(err);
   }
 }
-
 // ---------------------------------------------------------------------------
 // Edit & Delete Pending Expense
 // ---------------------------------------------------------------------------

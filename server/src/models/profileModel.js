@@ -152,3 +152,44 @@ export async function clearAvatarPath(userId) {
   );
   return rows[0] || null;
 }
+
+// Replace an avatar inside the caller's transaction.
+// Returns the previous path so its storage object can be removed after commit.
+export async function replaceAvatarPath(userId, objectKey, { client } = {}) {
+  if (!client || typeof client.query !== "function") {
+    throw new TypeError(
+      "replaceAvatarPath requires a transaction client.",
+    );
+  }
+
+  const { rows: previousRows } = await client.query(
+    `SELECT avatar_path
+       FROM member_profiles
+      WHERE user_id = $1
+      FOR UPDATE`,
+    [userId],
+  );
+
+  if (!previousRows[0]) {
+    return null;
+  }
+
+  const previousPath = previousRows[0].avatar_path || null;
+
+  const { rows } = await client.query(
+    `UPDATE member_profiles
+        SET avatar_path = $1
+      WHERE user_id = $2
+      RETURNING user_id, avatar_path`,
+    [objectKey, userId],
+  );
+
+  if (!rows[0]) {
+    return null;
+  }
+
+  return {
+    ...rows[0],
+    previous_avatar_path: previousPath,
+  };
+}

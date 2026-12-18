@@ -15,7 +15,10 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.js",
     "reminders:send": "node scripts/send-event-reminders.js",
-    "kill": "powershell -Command \"Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }\""
+    "kill": "powershell -Command \"Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }\"",
+    "avatars:cleanup": "node scripts/cleanup-avatar-uploads.js",
+    "uploads:cleanup": "node scripts/cleanup-direct-uploads.js",
+    "uploads:cleanup:dry-run": "node scripts/cleanup-direct-uploads.js --dry-run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",

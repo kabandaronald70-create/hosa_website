@@ -21,10 +21,15 @@ const mocks = vi.hoisted(() => ({
   decideProjectApproval: vi.fn(),
   listRegionalExpensesForProjectsManagerReview: vi.fn(),
 
-  uploadProjectFile: vi.fn(),
-  uploadProjectImage: vi.fn(),
   createProjectSignedUrl: vi.fn(),
-  cleanupProjectFile: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  bindAndConsumeDirectUploadAuthorization: vi.fn(),
+  consumeDirectUploadAuthorization: vi.fn(),
+  transactionClient: { query: vi.fn() },
+  withTransaction: vi.fn(async (callback) =>
+    callback(mocks.transactionClient)
+  ),
 
   auditLog: vi.fn(),
   notifyProjectProposalSubmitted: vi.fn(),
@@ -58,10 +63,23 @@ vi.mock("../src/models/financeModel.js", () => ({
 }));
 
 vi.mock("../src/services/projectFileService.js", () => ({
-  uploadProjectFile: mocks.uploadProjectFile,
-  uploadProjectImage: mocks.uploadProjectImage,
   createProjectSignedUrl: mocks.createProjectSignedUrl,
-  cleanupProjectFile: mocks.cleanupProjectFile,
+}));
+
+vi.mock("../src/services/directUploadService.js", () => ({
+  createDirectUploadAuthorization: mocks.createDirectUploadAuthorization,
+  verifyDirectUpload: mocks.verifyDirectUpload,
+}));
+
+vi.mock("../src/models/directUploadAuthorizationModel.js", () => ({
+  bindAndConsumeDirectUploadAuthorization:
+    mocks.bindAndConsumeDirectUploadAuthorization,
+  consumeDirectUploadAuthorization:
+    mocks.consumeDirectUploadAuthorization,
+}));
+
+vi.mock("../src/config/db.js", () => ({
+  withTransaction: mocks.withTransaction,
 }));
 
 vi.mock("../src/services/auditService.js", () => ({
@@ -80,6 +98,8 @@ import {
   actionDecideProjectProposal,
   actionCreateProject,
   actionUploadProjectFile,
+  createProjectImageUploadAuthorization,
+  createProjectAttachmentUploadAuthorization,
   downloadPublicProjectAttachment,
   downloadAdminProjectAttachment,
   downloadProjectProposalAttachment,
@@ -121,6 +141,7 @@ function createMocks({
     redirect: vi.fn(),
     status: vi.fn(),
     set: vi.fn(),
+    json: vi.fn(),
   };
 
   res.status.mockReturnValue(res);
@@ -728,91 +749,319 @@ describe("Project Controller - Projects Management Dashboard", () => {
   });
 });
 
-describe("Project Controller - Upload Cleanup", () => {
+describe("Project Controller - Direct Uploads", () => {
+  const verifiedImage = {
+    nonce: "image-nonce",
+    userId: "reviewer-id",
+    featureKey: "project_image",
+    resourceType: "project",
+    resourceId: null,
+    bucketId: "project-files",
+    storagePath: "image-123.png",
+    originalName: "project.png",
+    mimeType: "image/png",
+    fileSizeBytes: 1024,
+  };
+
+  const verifiedAttachment = {
+    nonce: "attachment-nonce",
+    userId: "reviewer-id",
+    featureKey: "project_attachment",
+    resourceType: "project",
+    resourceId: project.id,
+    bucketId: "project-files",
+    storagePath: "attachment-123.pdf",
+    originalName: "report.pdf",
+    mimeType: "application/pdf",
+    fileSizeBytes: 2048,
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
 
-    mocks.uploadProjectImage.mockResolvedValue("project-image.png");
-    mocks.uploadProjectFile.mockResolvedValue({
-      storagePath: "project-document.pdf",
-      originalName: "project-document.pdf",
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback(mocks.transactionClient)
+    );
+
+    mocks.createDirectUploadAuthorization.mockResolvedValue({
+      nonce: "new-upload-nonce",
+      signedUrl: "https://storage.example/signed-upload",
+      expiresAt: "2026-12-18T09:00:00.000Z",
+      expiresIn: 600,
     });
-    mocks.createProject.mockResolvedValue({ id: "new-project-123" });
-    mocks.createAttachment.mockResolvedValue({ id: "attachment-123" });
+
+    mocks.verifyDirectUpload.mockImplementation(async ({ featureKey }) =>
+      featureKey === "project_image"
+        ? verifiedImage
+        : verifiedAttachment
+    );
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(true);
+    mocks.consumeDirectUploadAuthorization.mockResolvedValue(true);
+
+    mocks.createProject.mockResolvedValue({
+      id: "new-project-123",
+      title: "Regional Computer Lab",
+    });
+
+    mocks.getProjectById.mockResolvedValue(project);
+    mocks.createAttachment.mockResolvedValue({
+      id: "attachment-123",
+    });
   });
 
-  it("cleans up an uploaded project image when project creation fails", async () => {
-    const error = new Error("Project database insert failed");
-    mocks.createProject.mockRejectedValue(error);
+  it("creates a project image upload authorization", async () => {
+    const { req, res, next } = createMocks({
+      userId: "reviewer-id",
+      body: {
+        originalName: "project.png",
+        fileSizeBytes: 1024,
+        mimeType: "image/png",
+      },
+    });
+
+    await createProjectImageUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "reviewer-id",
+      featureKey: "project_image",
+      originalName: "project.png",
+      fileSizeBytes: 1024,
+      mimeType: "image/png",
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        nonce: "new-upload-nonce",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("creates an attachment authorization for an existing project", async () => {
+    const { req, res, next } = createMocks({
+      body: {
+        originalName: "report.pdf",
+        fileSizeBytes: 2048,
+        mimeType: "application/pdf",
+      },
+    });
+
+    await createProjectAttachmentUploadAuthorization(req, res, next);
+
+    expect(mocks.getProjectById).toHaveBeenCalledWith(project.id);
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "reviewer-id",
+      featureKey: "project_attachment",
+      originalName: "report.pdf",
+      fileSizeBytes: 2048,
+      mimeType: "application/pdf",
+      resourceType: "project",
+      resourceId: project.id,
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ ok: true }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when requesting an attachment authorization for a missing project", async () => {
+    mocks.getProjectById.mockResolvedValue(null);
 
     const { req, res, next } = createMocks();
-    req.file = {
-      buffer: Buffer.from("image"),
-      mimetype: "image/png",
-      originalname: "project.png",
-    };
+
+    await createProjectAttachmentUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith({
+      ok: false,
+      message: "Project not found.",
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("creates a project and binds its image authorization in the same transaction", async () => {
+    const { req, res, next } = createMocks({
+      body: {
+        title: "Regional Computer Lab",
+        description: "A community computer lab",
+        region: "Central",
+        category: "Education",
+        budget: "5000000",
+        upload_nonce: "image-nonce",
+      },
+    });
 
     await actionCreateProject(req, res, next);
 
-    expect(mocks.cleanupProjectFile).toHaveBeenCalledWith("project-image.png");
-    expect(next).toHaveBeenCalledWith(error);
-    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
-    expect(res.redirect).not.toHaveBeenCalled();
-  });
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "image-nonce",
+      userId: "reviewer-id",
+      featureKey: "project_image",
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+    });
 
-  it("does not clean up a project image after successful project creation", async () => {
-    const { req, res, next } = createMocks();
-    req.file = {
-      buffer: Buffer.from("image"),
-      mimetype: "image/png",
-      originalname: "project.png",
-    };
+    expect(mocks.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imagePath: verifiedImage.storagePath,
+        createdBy: "reviewer-id",
+      }),
+      mocks.transactionClient,
+    );
 
-    await actionCreateProject(req, res, next);
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).toHaveBeenCalledWith(
+      mocks.transactionClient,
+      expect.objectContaining({
+        nonce: "image-nonce",
+        featureKey: "project_image",
+        storagePath: verifiedImage.storagePath,
+        resourceType: "project",
+        resourceId: "new-project-123",
+      }),
+    );
 
-    expect(mocks.createProject).toHaveBeenCalled();
-    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
+    expect(mocks.notifyProjectProposalSubmitted).toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalledWith("/admin/projects");
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("cleans up an uploaded attachment when metadata insertion fails", async () => {
-    const error = new Error("Attachment database insert failed");
-    mocks.createAttachment.mockRejectedValue(error);
+  it("does not create a project when image authorization consumption fails", async () => {
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(false);
 
-    const { req, res, next } = createMocks();
-    req.file = {
-      buffer: Buffer.from("document"),
-      mimetype: "application/pdf",
-      originalname: "project-document.pdf",
-    };
+    const { req, res, next } = createMocks({
+      body: {
+        title: "Regional Computer Lab",
+        budget: "5000000",
+        upload_nonce: "image-nonce",
+      },
+    });
 
-    await actionUploadProjectFile(req, res, next);
+    await actionCreateProject(req, res, next);
 
-    expect(mocks.cleanupProjectFile).toHaveBeenCalledWith(
-      "project-document.pdf",
+    expect(mocks.createProject).toHaveBeenCalled();
+    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      "The project image authorization is invalid or has expired.",
     );
-    expect(next).toHaveBeenCalledWith(error);
-    expect(mocks.auditLog).not.toHaveBeenCalled();
-    expect(res.redirect).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith("/admin/projects");
+    expect(next).not.toHaveBeenCalled();
   });
 
-  it("does not clean up an attachment after successful metadata insertion", async () => {
-    const { req, res, next } = createMocks();
-    req.file = {
-      buffer: Buffer.from("document"),
-      mimetype: "application/pdf",
-      originalname: "project-document.pdf",
-    };
+  it("creates attachment metadata and consumes its authorization transactionally", async () => {
+    const { req, res, next } = createMocks({
+      body: {
+        title: "Project proposal",
+        description: "Supporting report",
+        upload_nonce: "attachment-nonce",
+      },
+    });
 
     await actionUploadProjectFile(req, res, next);
 
-    expect(mocks.createAttachment).toHaveBeenCalled();
-    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "attachment-nonce",
+      userId: "reviewer-id",
+      featureKey: "project_attachment",
+      resourceType: "project",
+      resourceId: project.id,
+      context: {},
+    });
+
+    expect(mocks.createAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: project.id,
+        filePath: verifiedAttachment.storagePath,
+        fileName: verifiedAttachment.originalName,
+        uploadedBy: "reviewer-id",
+        client: mocks.transactionClient,
+      }),
+    );
+
+    expect(mocks.consumeDirectUploadAuthorization).toHaveBeenCalledWith(
+      mocks.transactionClient,
+      expect.objectContaining({
+        nonce: "attachment-nonce",
+        featureKey: "project_attachment",
+        storagePath: verifiedAttachment.storagePath,
+        resourceType: "project",
+        resourceId: project.id,
+      }),
+    );
+
+    expect(mocks.auditLog).toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalledWith(
       `/admin/projects/${project.id}`,
     );
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rejects an attachment submission without an upload nonce", async () => {
+    const { req, res, next } = createMocks();
+
+    await actionUploadProjectFile(req, res, next);
+
+    expect(mocks.getProjectById).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+    expect(mocks.createAttachment).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      "Please select and upload a file first.",
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      `/admin/projects/${project.id}`,
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rejects an attachment when authorization consumption fails", async () => {
+    mocks.consumeDirectUploadAuthorization.mockResolvedValue(false);
+
+    const { req, res, next } = createMocks({
+      body: {
+        title: "Project proposal",
+        upload_nonce: "attachment-nonce",
+      },
+    });
+
+    await actionUploadProjectFile(req, res, next);
+
+    expect(mocks.createAttachment).toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(req.flash).toHaveBeenCalledWith(
+      "error",
+      "The attachment authorization is invalid or has expired.",
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      `/admin/projects/${project.id}`,
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("forwards unexpected attachment verification errors", async () => {
+    const error = new Error("Upload authorization lookup failed");
+    mocks.verifyDirectUpload.mockRejectedValue(error);
+
+    const { req, res, next } = createMocks({
+      body: { upload_nonce: "attachment-nonce" },
+    });
+
+    await actionUploadProjectFile(req, res, next);
+
+    expect(mocks.createAttachment).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.redirect).not.toHaveBeenCalled();
   });
 });
 describe("Project Controller - Protected Attachment Downloads", () => {

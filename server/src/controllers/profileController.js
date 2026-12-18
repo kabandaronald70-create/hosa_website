@@ -1,5 +1,6 @@
-﻿import {
+import {
   getProfileByUserId,
+  replaceAvatarPath,
   getPublicAvatarProfileByUserId,
   profileCompletion,
 } from "../models/profileModel.js";
@@ -12,9 +13,9 @@ import {
   NATIONALITY_OPTIONS,
 } from "../constants/registrationOptions.js";
 import {
-  uploadUserAvatar,
   deleteUserAvatar,
   signAvatarPath,
+  removeStoredAvatarQuietly,
 } from "../services/avatarService.js";
 import {
   profileSchema,
@@ -22,7 +23,12 @@ import {
   accountCredentialsSchema,
 } from "../validators/profileValidators.js";
 import { logger } from "../utils/logger.js";
-import { query } from "../config/db.js";
+import { query, withTransaction } from "../config/db.js";
+import {
+  createDirectUploadAuthorization,
+  verifyDirectUpload,
+} from "../services/directUploadService.js";
+import { consumeDirectUploadAuthorization } from "../models/directUploadAuthorizationModel.js";
 import { findUserById } from "../models/userModel.js";
 import { verifyPassword } from "../services/passwordService.js";
 import { updateAccountCredentials } from "../services/accountCredentialsService.js";
@@ -343,25 +349,118 @@ export async function dashboardProfileSummary(userId) {
 // Avatar
 // ---------------------------------------------------------------------------
 
-export async function uploadAvatar(req, res, next) {
+export async function createAvatarUploadAuthorization(req, res, next) {
   try {
-    if (!req.file) {
-      req.flash("error", "Choose an image file to upload.");
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "avatar",
+      originalName: req.body?.originalName,
+      fileSizeBytes: req.body?.fileSizeBytes,
+      mimeType: req.body?.mimeType,
+      resourceType: "profile",
+      resourceId: req.user.id,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    logger.error({ err }, "Avatar upload authorization failed");
+    return next(err);
+  }
+}
+
+export async function uploadAvatar(req, res, next) {
+  let verifiedUpload = null;
+
+  try {
+    const nonce = req.body?.nonce;
+
+    if (typeof nonce !== "string" || !nonce.trim()) {
+      req.flash(
+        "error",
+        "Your upload authorization is missing. Please try again.",
+      );
       return res.redirect("/dashboard/profile");
     }
-    await uploadUserAvatar(req.user.id, req.file.buffer);
+
+    verifiedUpload = await verifyDirectUpload({
+      nonce: nonce.trim(),
+      userId: req.user.id,
+      featureKey: "avatar",
+      resourceType: "profile",
+      resourceId: req.user.id,
+      context: {},
+    });
+
+    const replacement = await withTransaction(async (client) => {
+      const consumed = await consumeDirectUploadAuthorization(client, {
+        nonce: verifiedUpload.nonce,
+        userId: req.user.id,
+        featureKey: "avatar",
+        bucketId: verifiedUpload.bucketId,
+        storagePath: verifiedUpload.storagePath,
+        resourceType: "profile",
+        resourceId: req.user.id,
+      });
+
+      if (!consumed) {
+        const error = new Error(
+          "This upload authorization has expired or has already been used. Please upload your photo again.",
+        );
+        error.status = 409;
+        throw error;
+      }
+
+      const result = await replaceAvatarPath(
+        req.user.id,
+        verifiedUpload.storagePath,
+        { client },
+      );
+
+      if (!result) {
+        const error = new Error("Your member profile could not be found.");
+        error.status = 404;
+        throw error;
+      }
+
+      return result;
+    });
+
+    // Remove the previous object only after the new path is committed.
+    if (
+      replacement.previous_avatar_path &&
+      replacement.previous_avatar_path !== verifiedUpload.storagePath
+    ) {
+      await removeStoredAvatarQuietly(replacement.previous_avatar_path);
+    }
+
     req.flash("success", "Avatar updated.");
-    res.redirect("/dashboard/profile");
+    return res.redirect("/dashboard/profile");
   } catch (err) {
+    // Do not immediately delete the uploaded object after a failed transaction.
+    // A competing request or an ambiguous COMMIT result may already have
+    // attached this object to the member profile. Orphaned uploads require
+    // a separate safe cleanup strategy.
+
     if (err.status && err.status < 500) {
       req.flash("error", err.message);
       return res.redirect("/dashboard/profile");
     }
+
     logger.error({ err }, "Avatar upload failed");
-    next(err);
+    return next(err);
   }
 }
-
 export async function removeAvatar(req, res, next) {
   try {
     await deleteUserAvatar(req.user.id);

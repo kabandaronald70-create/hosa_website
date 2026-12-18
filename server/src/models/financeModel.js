@@ -167,23 +167,26 @@ export async function rejectContribution(id, adminId, reason) {
  * Payment proof is mandatory for member-submitted contributions.
  * The storage path is saved privately in the database.
  */
-export async function createContribution({
-  userId,
-  amount,
-  purpose,
-  paymentMethod,
-  reference,
-  projectId,
-  paymentProofPath,
-  paymentProofName,
-}) {
+export async function createContribution(
+  {
+    userId,
+    amount,
+    purpose,
+    paymentMethod,
+    reference,
+    projectId,
+    paymentProofPath,
+    paymentProofName,
+  },
+  client = null,
+) {
   if (!paymentProofPath || !paymentProofName) {
     throw new Error("Contribution payment proof is required.");
   }
 
-  return withTransaction(async (client) => {
+  const create = async (transactionClient) => {
     if (projectId) {
-      const { rows: projects } = await client.query(
+      const { rows: projects } = await transactionClient.query(
         `SELECT id
          FROM projects
          WHERE id = $1
@@ -197,7 +200,7 @@ export async function createContribution({
       }
     }
 
-    const { rows } = await client.query(
+    const { rows } = await transactionClient.query(
       `INSERT INTO contributions (
          user_id,
          amount,
@@ -234,9 +237,10 @@ export async function createContribution({
     );
 
     return rows[0];
-  });
-}
+  };
 
+  return client ? create(client) : withTransaction(create);
+}
 /**
  * Retrieves proof belonging to a specific member.
  *

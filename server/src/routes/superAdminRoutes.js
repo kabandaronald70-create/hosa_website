@@ -8,10 +8,10 @@ import {
 } from "../controllers/superAdminController.js";
 import {
   showUploadForm,
+  createDocumentUploadAuthorization,
   handleUpload,
   handleDelete,
   handleUpdateAccessLevel,
-  upload,
 } from "../controllers/documentController.js";
 
 const router = Router();
@@ -26,8 +26,15 @@ router.get("/super/health", showSystemHealth);
 
 router.get("/super/documents", showUploadForm);
 
-// Multipart upload: Multer first, followed by explicit CSRF validation.
-router.post("/super/documents", upload, csrfCheck, handleUpload);
+// Create a short-lived authorization for direct Supabase document upload.
+router.post(
+  "/super/documents/upload-authorization",
+  csrfCheck,
+  createDocumentUploadAuthorization,
+);
+
+// Submit document metadata after the browser uploads the file directly.
+router.post("/super/documents", csrfCheck, handleUpload);
 
 // Change a document's access level.
 router.post(

@@ -11,23 +11,17 @@ import {
 } from "../controllers/submissionController.js";
 import { env } from "../config/env.js";
 import { csrfCheck } from "../middleware/csrf.js";
-import {
-  uploadEventSubmissionFiles,
-  validateEventSubmissionFileSizes,
-} from "../middleware/upload.js";
+
 import {
   showNewEventSubmissionForm,
   createMemberEventSubmissionDirect,
   updateMemberEventSubmissionDirect,
   signMemberEventSubmissionUpload,
   completeMemberEventSubmissionUpload,
-  createMemberEventSubmission,
   showMemberEventSubmission,
   showEditMemberEventSubmission,
-  updateMemberEventSubmission,
   submitMemberEventSubmission,
   resubmitMemberEventSubmission,
-  uploadMemberEventSubmissionDocuments,
   removeMemberEventSubmissionDocument,
   downloadMemberEventSubmissionDocument,
 } from "../controllers/memberEventSubmissionController.js";
@@ -75,16 +69,6 @@ router.get(
 );
 
 router.post(
-  "/dashboard/event-submissions",
-  requireAuth,
-  submissionLimiter,
-  uploadEventSubmissionFiles,
-  validateEventSubmissionFileSizes,
-  csrfCheck,
-  createMemberEventSubmission,
-);
-
-router.post(
   "/dashboard/event-submissions/direct",
   requireAuth,
   submissionLimiter,
@@ -129,16 +113,6 @@ router.get(
 );
 
 router.post(
-  "/dashboard/event-submissions/:id",
-  requireAuth,
-  submissionLimiter,
-  uploadEventSubmissionFiles,
-  validateEventSubmissionFileSizes,
-  csrfCheck,
-  updateMemberEventSubmission,
-);
-
-router.post(
   "/dashboard/event-submissions/:id/submit",
   requireAuth,
   submissionLimiter,
@@ -152,16 +126,6 @@ router.post(
   submissionLimiter,
   csrfCheck,
   resubmitMemberEventSubmission,
-);
-
-router.post(
-  "/dashboard/event-submissions/:id/documents",
-  requireAuth,
-  submissionLimiter,
-  uploadEventSubmissionFiles,
-  validateEventSubmissionFileSizes,
-  csrfCheck,
-  uploadMemberEventSubmissionDocuments,
 );
 
 router.post(

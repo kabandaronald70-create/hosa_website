@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  withTransaction: vi.fn(),
+  transactionClient: { query: vi.fn() },
   createProject: vi.fn(),
-  uploadProjectImage: vi.fn(),
-  cleanupProjectFile: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  bindAndConsumeDirectUploadAuthorization: vi.fn(),
   createProjectSignedUrl: vi.fn(),
   auditLog: vi.fn(),
   notifyProjectProposalSubmitted: vi.fn(),
@@ -12,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/config/db.js", () => ({
   query: mocks.query,
+  withTransaction: mocks.withTransaction,
 }));
 
 vi.mock("../src/models/projectModel.js", () => ({
@@ -20,9 +24,17 @@ vi.mock("../src/models/projectModel.js", () => ({
 }));
 
 vi.mock("../src/services/projectFileService.js", () => ({
-  uploadProjectImage: mocks.uploadProjectImage,
-  cleanupProjectFile: mocks.cleanupProjectFile,
   createProjectSignedUrl: mocks.createProjectSignedUrl,
+}));
+
+vi.mock("../src/services/directUploadService.js", () => ({
+  createDirectUploadAuthorization: mocks.createDirectUploadAuthorization,
+  verifyDirectUpload: mocks.verifyDirectUpload,
+}));
+
+vi.mock("../src/models/directUploadAuthorizationModel.js", () => ({
+  bindAndConsumeDirectUploadAuthorization:
+    mocks.bindAndConsumeDirectUploadAuthorization,
 }));
 
 vi.mock("../src/services/auditService.js", () => ({
@@ -57,17 +69,12 @@ vi.mock("../src/models/regionalModel.js", () => ({
 }));
 
 import {
+  createRegionalProposalUploadAuthorization,
   actionSubmitRegionalProposal,
   actionDownloadRegionalProjectImage,
 } from "../src/controllers/regionalController.js";
 
-function createMocks({
-  file = {
-    buffer: Buffer.from("project image"),
-    mimetype: "image/png",
-    originalname: "project.png",
-  },
-} = {}) {
+function createMocks({ uploadNonce = "upload-nonce-123" } = {}) {
   const req = {
     user: {
       id: "officer-123",
@@ -77,8 +84,8 @@ function createMocks({
       description: "A regional community skills initiative.",
       category: "Community Development",
       budget: "5000000",
+      ...(uploadNonce ? { upload_nonce: uploadNonce } : {}),
     },
-    file,
   };
 
   req.flash = vi.fn();
@@ -87,6 +94,7 @@ function createMocks({
     redirect: vi.fn().mockReturnThis(),
     status: vi.fn().mockReturnThis(),
     send: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
     set: vi.fn().mockReturnThis(),
   };
 
@@ -95,7 +103,7 @@ function createMocks({
   return { req, res, next };
 }
 
-describe("Regional Project Proposal Upload Cleanup", () => {
+describe("Regional Project Proposal Direct Upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -107,8 +115,8 @@ describe("Regional Project Proposal Upload Cleanup", () => {
       ],
     });
 
-    mocks.uploadProjectImage.mockResolvedValue(
-      "projects/random-image.png",
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback(mocks.transactionClient),
     );
 
     mocks.createProject.mockResolvedValue({
@@ -116,7 +124,29 @@ describe("Regional Project Proposal Upload Cleanup", () => {
       title: "Community Skills Project",
     });
 
-    mocks.cleanupProjectFile.mockResolvedValue(undefined);
+    mocks.createDirectUploadAuthorization.mockResolvedValue({
+      nonce: "upload-nonce-123",
+      signedUrl: "https://example.com/signed-upload",
+      expiresAt: "2026-12-18T10:00:00.000Z",
+      expiresIn: 600,
+      fileSizeBytes: 1024,
+    });
+
+    mocks.verifyDirectUpload.mockResolvedValue({
+      nonce: "upload-nonce-123",
+      userId: "officer-123",
+      featureKey: "project_image",
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+      bucketId: "project-files",
+      storagePath: "projects/random-image.png",
+      originalName: "project.png",
+      mimeType: "image/png",
+      fileSizeBytes: 1024,
+    });
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(true);
     mocks.createProjectSignedUrl.mockResolvedValue(
       "https://example.com/signed-project-image",
     );
@@ -124,35 +154,85 @@ describe("Regional Project Proposal Upload Cleanup", () => {
     mocks.notifyProjectProposalSubmitted.mockResolvedValue(undefined);
   });
 
-  it("submits a proposal successfully without cleaning up its image", async () => {
+  it("creates a direct-upload authorization for a regional proposal image", async () => {
+    const { req, res, next } = createMocks();
+
+    req.body = {
+      originalName: "project.png",
+      fileSizeBytes: 1024,
+      mimeType: "image/png",
+    };
+
+    await createRegionalProposalUploadAuthorization(req, res, next);
+
+    expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+      userId: "officer-123",
+      featureKey: "project_image",
+      originalName: "project.png",
+      fileSizeBytes: 1024,
+      mimeType: "image/png",
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+    });
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nonce: "upload-nonce-123",
+        signedUrl: "https://example.com/signed-upload",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("submits a proposal and consumes its image authorization transactionally", async () => {
     const { req, res, next } = createMocks();
 
     await actionSubmitRegionalProposal(req, res, next);
 
     expect(mocks.query).toHaveBeenCalledOnce();
 
-    expect(mocks.uploadProjectImage).toHaveBeenCalledWith(
-      "officer-123",
-      req.file.buffer,
-      "image/png",
-      "project.png",
-    );
-
-    expect(mocks.createProject).toHaveBeenCalledWith({
-      title: "Community Skills Project",
-      description: "A regional community skills initiative.",
-      region: "Central",
-      category: "Community Development",
-      budget: 5000000,
-      startDate: null,
-      endDate: null,
-      leadUserId: "officer-123",
-      createdBy: "officer-123",
-      proposalSource: "regional_outreach",
-      imagePath: "projects/random-image.png",
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+      nonce: "upload-nonce-123",
+      userId: "officer-123",
+      featureKey: "project_image",
+      resourceType: "project",
+      resourceId: null,
+      context: {},
     });
 
-    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).toHaveBeenCalledOnce();
+
+    expect(mocks.createProject).toHaveBeenCalledWith(
+      {
+        title: "Community Skills Project",
+        description: "A regional community skills initiative.",
+        region: "Central",
+        category: "Community Development",
+        budget: 5000000,
+        startDate: null,
+        endDate: null,
+        leadUserId: "officer-123",
+        createdBy: "officer-123",
+        proposalSource: "regional_outreach",
+        imagePath: "projects/random-image.png",
+      },
+      mocks.transactionClient,
+    );
+
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).toHaveBeenCalledWith(
+      mocks.transactionClient,
+      {
+        nonce: "upload-nonce-123",
+        userId: "officer-123",
+        featureKey: "project_image",
+        bucketId: "project-files",
+        storagePath: "projects/random-image.png",
+        resourceType: "project",
+        resourceId: "project-123",
+      },
+    );
 
     expect(mocks.auditLog).toHaveBeenCalledOnce();
     expect(mocks.notifyProjectProposalSubmitted).toHaveBeenCalledWith(
@@ -170,51 +250,70 @@ describe("Regional Project Proposal Upload Cleanup", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("cleans up the uploaded image when database insertion fails", async () => {
-    const { req, res, next } = createMocks();
-    const databaseError = new Error("Database insertion failed");
-
-    mocks.createProject.mockRejectedValueOnce(databaseError);
+  it("submits a proposal without an image when no upload nonce is supplied", async () => {
+    const { req, res, next } = createMocks({ uploadNonce: null });
 
     await actionSubmitRegionalProposal(req, res, next);
 
-    expect(mocks.uploadProjectImage).toHaveBeenCalledOnce();
-
-    expect(mocks.cleanupProjectFile).toHaveBeenCalledWith(
-      "projects/random-image.png",
-    );
-
-    expect(mocks.auditLog).not.toHaveBeenCalled();
-    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
-
-    expect(res.redirect).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith(databaseError);
-  });
-
-  it("does not attempt cleanup when insertion fails without an uploaded image", async () => {
-    const { req, res, next } = createMocks({
-      file: null,
-    });
-
-    const databaseError = new Error("Database insertion failed");
-
-    mocks.createProject.mockRejectedValueOnce(databaseError);
-
-    await actionSubmitRegionalProposal(req, res, next);
-
-    expect(mocks.uploadProjectImage).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
 
     expect(mocks.createProject).toHaveBeenCalledWith(
       expect.objectContaining({
         imagePath: null,
       }),
+      mocks.transactionClient,
     );
 
-    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith(databaseError);
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).not.toHaveBeenCalled();
+    expect(mocks.auditLog).toHaveBeenCalledOnce();
+    expect(res.redirect).toHaveBeenCalledWith("/regional/dashboard");
+    expect(next).not.toHaveBeenCalled();
   });
 
-  it("rejects an officer without an active regional assignment before uploading", async () => {
+  it("rejects an invalid upload authorization before creating a project", async () => {
+    const { req, res, next } = createMocks();
+    const authorizationError = new Error("Upload authorization expired");
+
+    mocks.verifyDirectUpload.mockRejectedValueOnce(authorizationError);
+
+    await actionSubmitRegionalProposal(req, res, next);
+
+    expect(mocks.verifyDirectUpload).toHaveBeenCalledOnce();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(authorizationError);
+  });
+
+  it("rejects the proposal transaction when authorization consumption fails", async () => {
+    const { req, res, next } = createMocks();
+    const consumptionError = Object.assign(
+      new Error("Upload authorization could not be consumed"),
+      { status: 409 },
+    );
+
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValueOnce(false);
+
+    mocks.withTransaction.mockImplementationOnce(async (callback) => {
+      try {
+        return await callback(mocks.transactionClient);
+      } catch (error) {
+        throw consumptionError;
+      }
+    });
+
+    await actionSubmitRegionalProposal(req, res, next);
+
+    expect(mocks.createProject).toHaveBeenCalledOnce();
+    expect(mocks.bindAndConsumeDirectUploadAuthorization).toHaveBeenCalledOnce();
+    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(mocks.notifyProjectProposalSubmitted).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(consumptionError);
+  });
+
+  it("rejects an officer without an active regional assignment", async () => {
     const { req, res, next } = createMocks();
 
     mocks.query.mockResolvedValueOnce({
@@ -229,15 +328,12 @@ describe("Regional Project Proposal Upload Cleanup", () => {
     );
 
     expect(res.redirect).toHaveBeenCalledWith("/dashboard");
-
-    expect(mocks.uploadProjectImage).not.toHaveBeenCalled();
+    expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
     expect(mocks.createProject).not.toHaveBeenCalled();
-    expect(mocks.cleanupProjectFile).not.toHaveBeenCalled();
-
     expect(next).not.toHaveBeenCalled();
   });
 });
-
 describe("Regional Project Protected Image Downloads", () => {
   beforeEach(() => {
     vi.clearAllMocks();

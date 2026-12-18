@@ -4,14 +4,16 @@
 </header>
 
 <div class="card" style="max-width: 800px;">
-  <form method="POST" action="/dashboard/businesses/<%= business.id %>/edit" enctype="multipart/form-data">
+  <form method="POST" action="/dashboard/businesses/<%= business.id %>/edit" data-business-direct-upload data-upload-authorization-url="/dashboard/businesses/<%= business.id %>/logo-upload-authorization">
     <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-    
+
+
+    <input type="hidden" name="upload_nonce" value="" data-business-upload-nonce>
     <div class="field">
       <label>Business Name</label>
       <input type="text" name="name" required value="<%= business.name %>">
     </div>
-    
+
     <div class="field">
       <label>Category</label>
       <select name="category" required>
@@ -55,7 +57,8 @@
           <img src="<%= business.logo_path %>" alt="Current Logo" style="height: 60px; border-radius: var(--radius-sm);">
         </div>
       <% } %>
-      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+      <input type="file" accept="image/jpeg,image/png,image/webp" data-business-logo-input>
+      <p data-business-upload-status role="status" aria-live="polite"></p>
     </div>
 
     <div style="display: flex; gap: var(--space-3); margin-top: var(--space-4);">

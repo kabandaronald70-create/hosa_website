@@ -67,13 +67,13 @@ export async function uploadUserAvatar(userId, buffer) {
       { err: dbErr },
       "DB update failed after avatar upload; cleaning up",
     );
-    await removeObjectQuietly(objectKey);
+    await removeStoredAvatarQuietly(objectKey);
     throw dbErr;
   }
 
   // Remove the previous object (best-effort — a leftover file is not fatal).
   if (previousPath && previousPath !== objectKey) {
-    await removeObjectQuietly(previousPath);
+    await removeStoredAvatarQuietly(previousPath);
   }
 
   const signedUrl = await signAvatarPath(objectKey);
@@ -89,7 +89,7 @@ export async function deleteUserAvatar(userId) {
   if (!path) return { removed: false };
 
   await clearAvatarPath(userId);
-  await removeObjectQuietly(path);
+  await removeStoredAvatarQuietly(path);
   return { removed: true };
 }
 
@@ -120,7 +120,7 @@ function httpError(status, code, message) {
   return err;
 }
 
-async function removeObjectQuietly(objectKey) {
+export async function removeStoredAvatarQuietly(objectKey) {
   try {
     const { error } = await supabase.storage
       .from(env.supabase.avatarBucket)

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  addEventSubmissionDocument: vi.fn(),
   addEventSubmissionDocumentWithUploadToken: vi.fn(),
   createEventSubmissionUploadToken: vi.fn(),
   createEventSubmissionSignedUpload: vi.fn(),
@@ -20,13 +19,11 @@ const mocks = vi.hoisted(() => ({
   cleanupEventSubmissionFile: vi.fn(),
   createEventSubmissionSignedUrl: vi.fn(),
   sanitizeEventSubmissionFilename: vi.fn(),
-  uploadEventSubmissionFile: vi.fn(),
   auditLog: vi.fn(),
   loggerError: vi.fn(),
 }));
 
 vi.mock("../src/models/eventSubmissionModel.js", () => ({
-  addEventSubmissionDocument: mocks.addEventSubmissionDocument,
   addEventSubmissionDocumentWithUploadToken: mocks.addEventSubmissionDocumentWithUploadToken,
   createEventSubmissionUploadToken: mocks.createEventSubmissionUploadToken,
   createEventSubmissionDraft: mocks.createEventSubmissionDraft,
@@ -51,7 +48,6 @@ vi.mock("../src/services/eventSubmissionFileService.js", () => ({
   createEventSubmissionSignedUpload: mocks.createEventSubmissionSignedUpload,
   verifyEventSubmissionSignedUpload: mocks.verifyEventSubmissionSignedUpload,
   sanitizeEventSubmissionFilename: mocks.sanitizeEventSubmissionFilename,
-  uploadEventSubmissionFile: mocks.uploadEventSubmissionFile,
 }));
 
 vi.mock("../src/services/auditService.js", () => ({
@@ -63,7 +59,6 @@ vi.mock("../src/utils/logger.js", () => ({
 }));
 
 import {
-  createMemberEventSubmission,
   createMemberEventSubmissionDirect,
   updateMemberEventSubmissionDirect,
   signMemberEventSubmissionUpload,
@@ -75,8 +70,6 @@ import {
   showMemberEventSubmission,
   showNewEventSubmissionForm,
   submitMemberEventSubmission,
-  updateMemberEventSubmission,
-  uploadMemberEventSubmissionDocuments,
 } from "../src/controllers/memberEventSubmissionController.js";
 
 import { AUDIT_ACTIONS } from "../src/services/auditActions.js";
@@ -152,14 +145,6 @@ function submission(overrides = {}) {
   };
 }
 
-function file(overrides = {}) {
-  return {
-    buffer: Buffer.from("test file"),
-    originalname: "programme.pdf",
-    ...overrides,
-  };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
 
@@ -185,10 +170,6 @@ beforeEach(() => {
     id: SUBMISSION_ID,
     status: "resubmitted",
   });
-  mocks.addEventSubmissionDocument.mockResolvedValue({
-    document: { id: DOCUMENT_ID },
-    replacedStoragePath: null,
-  });
   mocks.createEventSubmissionUploadToken.mockResolvedValue({
     nonce: "44444444-4444-4444-8444-444444444444",
   });
@@ -210,13 +191,6 @@ beforeEach(() => {
   mocks.addEventSubmissionDocumentWithUploadToken.mockResolvedValue({
     document: { id: DOCUMENT_ID },
     replacedStoragePath: null,
-  });
-  mocks.uploadEventSubmissionFile.mockResolvedValue({
-    storagePath: STORAGE_PATH,
-    originalName: "programme.pdf",
-    mimeType: "application/pdf",
-    fileSizeBytes: 1024,
-    documentType: "supporting_document",
   });
   mocks.cleanupEventSubmissionFile.mockResolvedValue(undefined);
   mocks.removeEventSubmissionDocument.mockResolvedValue({
@@ -249,106 +223,6 @@ describe("Member event submission controller", () => {
         layout: "layouts/app",
       }),
     );
-  });
-
-  it("renders validation errors without creating a draft", async () => {
-    const req = request({ body: { title: "" } });
-    const res = response();
-
-    mocks.safeParse.mockReturnValue({
-      success: false,
-      error: { issues: [] },
-    });
-
-    await createMemberEventSubmission(req, res, vi.fn());
-
-    expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.render).toHaveBeenCalledWith(
-      "submissions/event-form",
-      expect.objectContaining({
-        fieldErrors: { title: "Required" },
-      }),
-    );
-    expect(mocks.createEventSubmissionDraft).not.toHaveBeenCalled();
-  });
-
-  it("creates a draft and redirects to its detail page", async () => {
-    const req = request({ body: VALID_FIELDS });
-    const res = response();
-    const next = vi.fn();
-
-    await createMemberEventSubmission(req, res, next);
-
-    expect(mocks.createEventSubmissionDraft).toHaveBeenCalledWith(
-      NORMALIZED_FIELDS,
-      USER_ID,
-    );
-    expect(res.redirect).toHaveBeenCalledWith(
-      `/dashboard/event-submissions/${SUBMISSION_ID}`,
-    );
-    expect(req.flash).toHaveBeenCalledWith(
-      "success",
-      expect.stringMatching(/draft has been created/i),
-    );
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it("cleans up an uploaded file when the three-document limit is reached", async () => {
-    const req = request({
-      body: VALID_FIELDS,
-      files: { supporting_documents: [file()] },
-    });
-    const res = response();
-
-    mocks.addEventSubmissionDocument.mockResolvedValue({
-      error: "DOCUMENT_LIMIT_REACHED",
-    });
-
-    await createMemberEventSubmission(req, res, vi.fn());
-
-    expect(mocks.cleanupEventSubmissionFile).toHaveBeenCalledWith(STORAGE_PATH);
-    expect(res.redirect).toHaveBeenCalledWith(
-      `/dashboard/event-submissions/${SUBMISSION_ID}/edit`,
-    );
-    expect(req.flash).toHaveBeenCalledWith(
-      "error",
-      expect.stringMatching(/no more than three supporting documents/i),
-    );
-  });
-
-  it("cleans up the previous poster after a successful replacement", async () => {
-    const oldPath = `${SUBMISSION_ID}/old-poster.png`;
-    const req = request({
-      body: VALID_FIELDS,
-      files: { poster: [file({ originalname: "poster.png" })] },
-    });
-    const res = response();
-
-    mocks.addEventSubmissionDocument.mockResolvedValue({
-      document: { id: DOCUMENT_ID },
-      replacedStoragePath: oldPath,
-    });
-
-    await createMemberEventSubmission(req, res, vi.fn());
-
-    expect(mocks.cleanupEventSubmissionFile).toHaveBeenCalledWith(oldPath);
-    expect(res.redirect).toHaveBeenCalledWith(
-      `/dashboard/event-submissions/${SUBMISSION_ID}`,
-    );
-  });
-
-  it("passes draft creation errors to the error handler", async () => {
-    const req = request({ body: VALID_FIELDS });
-    const res = response();
-    const next = vi.fn();
-    const error = new Error("Database unavailable");
-
-    mocks.createEventSubmissionDraft.mockRejectedValue(error);
-
-    await createMemberEventSubmission(req, res, next);
-
-    expect(next).toHaveBeenCalledWith(error);
-    expect(mocks.loggerError).toHaveBeenCalledOnce();
   });
 
   it("shows an owned submission and enables editing for a draft", async () => {
@@ -411,48 +285,6 @@ describe("Member event submission controller", () => {
     expect(req.flash).toHaveBeenCalledWith(
       "error",
       expect.stringMatching(/can no longer be edited/i),
-    );
-  });
-
-  it("preserves local datetime values when update validation fails", async () => {
-    const req = request({
-      body: { ...VALID_FIELDS, starts_at: "2027-01-15T10:00" },
-    });
-    const res = response();
-
-    mocks.safeParse.mockReturnValue({
-      success: false,
-      error: { issues: [] },
-    });
-
-    await updateMemberEventSubmission(req, res, vi.fn());
-
-    expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.render).toHaveBeenCalledWith(
-      "submissions/event-form",
-      expect.objectContaining({
-        isEditing: true,
-        values: expect.objectContaining({
-          starts_at: "2027-01-15T10:00",
-        }),
-      }),
-    );
-    expect(mocks.updateEventSubmissionDraft).not.toHaveBeenCalled();
-  });
-
-  it("updates an editable submission", async () => {
-    const req = request({ body: VALID_FIELDS });
-    const res = response();
-
-    await updateMemberEventSubmission(req, res, vi.fn());
-
-    expect(mocks.updateEventSubmissionDraft).toHaveBeenCalledWith(
-      SUBMISSION_ID,
-      USER_ID,
-      NORMALIZED_FIELDS,
-    );
-    expect(res.redirect).toHaveBeenCalledWith(
-      `/dashboard/event-submissions/${SUBMISSION_ID}`,
     );
   });
 
@@ -526,36 +358,6 @@ describe("Member event submission controller", () => {
     expect(req.flash).toHaveBeenCalledWith(
       "error",
       expect.stringMatching(/3,000 characters/i),
-    );
-  });
-
-  it("handles the document limit during a separate attachment upload", async () => {
-    const req = request({
-      files: { supporting_documents: [file()] },
-    });
-    const res = response();
-
-    mocks.addEventSubmissionDocument.mockResolvedValue({
-      error: "DOCUMENT_LIMIT_REACHED",
-    });
-
-    await uploadMemberEventSubmissionDocuments(req, res, vi.fn());
-
-    expect(mocks.cleanupEventSubmissionFile).toHaveBeenCalledWith(STORAGE_PATH);
-    expect(res.redirect).toHaveBeenCalledWith(
-      `/dashboard/event-submissions/${SUBMISSION_ID}/edit`,
-    );
-  });
-
-  it("asks the member to select a file when no attachment was uploaded", async () => {
-    const req = request();
-    const res = response();
-
-    await uploadMemberEventSubmissionDocuments(req, res, vi.fn());
-
-    expect(req.flash).toHaveBeenCalledWith(
-      "error",
-      expect.stringMatching(/select a poster or supporting document/i),
     );
   });
 

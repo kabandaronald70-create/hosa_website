@@ -16,12 +16,20 @@
     <form
       method="post"
       action="/super/documents"
-      enctype="multipart/form-data"
+      data-document-direct-upload
+      data-upload-authorization-url="/super/documents/upload-authorization"
     >
       <input
         type="hidden"
         name="<%= csrfField %>"
         value="<%= csrfToken %>"
+      >
+
+      <input
+        type="hidden"
+        name="upload_nonce"
+        data-document-upload-nonce
+        value=""
       >
 
       <div class="field">
@@ -68,12 +76,18 @@
         <label for="document">File (Max 10MB)</label>
         <input
           id="document"
-          name="document"
           type="file"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           required
           style="padding: var(--space-2) 0;"
         >
       </div>
+
+      <p
+        data-document-upload-status
+        role="status"
+        aria-live="polite"
+      ></p>
 
       <button
         type="submit"

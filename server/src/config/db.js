@@ -2,6 +2,7 @@ import pg from "pg";
 import { readFileSync } from "node:fs";
 import { env } from "./env.js";
 import { logger } from "../utils/logger.js";
+import { withTransactionOnClient } from "./transaction.js";
 
 const { Pool } = pg;
 
@@ -41,6 +42,8 @@ export const pool = new Pool({
 pool.on("error", (err) => {
   logger.error({ err }, "Unexpected error on idle Postgres client");
 });
+
+export { withTransactionOnClient };
 
 export function query(text, params) {
   return pool.query(text, params);

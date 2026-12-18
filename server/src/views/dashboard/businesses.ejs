@@ -56,24 +56,26 @@
   <!-- Submit new -->
   <div class="card">
     <h2 style="margin-top: 0;">Submit a New Business</h2>
-    
+
     <% if (!canSubmit) { %>
       <!-- 1-Month Limit Reached State -->
       <div class="alert alert--warning" style="margin-top: var(--space-4);">
         <strong>Submission Limit Reached</strong><br>
-        Our guidelines allow only one business listing per member per month to keep the directory fresh. 
+        Our guidelines allow only one business listing per member per month to keep the directory fresh.
         You will be able to submit a new business in <strong><%= waitDays %> days</strong>.
       </div>
     <% } else { %>
       <!-- Submission Form -->
-      <form method="POST" action="/dashboard/businesses" enctype="multipart/form-data">
+      <form method="POST" action="/dashboard/businesses" data-business-direct-upload data-upload-authorization-url="/dashboard/businesses/upload-authorization">
         <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
-        
+
+
+        <input type="hidden" name="upload_nonce" value="" data-business-upload-nonce>
         <div class="field">
           <label>Business Name</label>
           <input type="text" name="name" required>
         </div>
-        
+
         <div class="field">
           <label>Category</label>
           <select name="category" required>
@@ -111,8 +113,9 @@
         <!-- Business Logo Upload -->
         <div class="field">
           <label>Business Logo (Optional)</label>
-          <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+          <input type="file" accept="image/jpeg,image/png,image/webp" data-business-logo-input>
           <span class="field-hint">Square image, max 2MB. Will be displayed on your directory card.</span>
+          <p data-business-upload-status role="status" aria-live="polite"></p>
         </div>
 
         <button type="submit" class="btn btn--primary" style="width: 100%;">Submit for Review</button>

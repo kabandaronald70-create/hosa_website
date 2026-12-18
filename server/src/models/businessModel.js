@@ -80,8 +80,9 @@ export async function createBusiness({
   phone,
   email,
   logoPath, // <-- Added logoPath
-}) {
-  const { rows } = await query(
+}, client = null) {
+  const executeQuery = client ? client.query.bind(client) : query;
+  const { rows } = await executeQuery(
     `INSERT INTO businesses (user_id, name, category, description, location, website, phone, email, logo_path, status)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
      RETURNING *`,
@@ -145,9 +146,10 @@ export async function getBusinessById(id) {
   return rows[0] || null;
 }
 
-export async function updateBusiness(id, userId, data) {
+export async function updateBusiness(id, userId, data, client = null) {
+  const executeQuery = client ? client.query.bind(client) : query;
   // Note: We set status back to 'pending' so the admin has to re-approve edits
-  const { rows } = await query(
+  const { rows } = await executeQuery(
     `UPDATE businesses 
      SET name = $1, category = $2, description = $3, location = $4, 
          website = $5, phone = $6, email = $7, logo_path = $8, status = 'pending'

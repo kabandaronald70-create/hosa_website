@@ -28,10 +28,15 @@ const mocks = {
   createDocument: vi.fn(),
   deleteDocument: vi.fn(),
   updateDocumentAccessLevel: vi.fn(),
-  storageDownload: vi.fn(),
+  storageCreateSignedUrl: vi.fn(),
   storageFrom: vi.fn(),
-  uploadDocumentToStorage: vi.fn(),
-  cleanupDocumentFromStorage: vi.fn(),
+  createDirectUploadAuthorization: vi.fn(),
+  verifyDirectUpload: vi.fn(),
+  bindAndConsumeDirectUploadAuthorization: vi.fn(),
+  withTransaction: vi.fn(),
+  transactionClient: {
+    query: vi.fn(),
+  },
   auditLog: vi.fn(),
   loggerError: vi.fn(),
   loggerWarn: vi.fn(),
@@ -40,6 +45,7 @@ const mocks = {
 
 let viewDocumentFile;
 let downloadDocumentFile;
+let createDocumentUploadAuthorization;
 let handleUpload;
 let DOCUMENT_ACCESS_LEVELS;
 let document;
@@ -67,9 +73,27 @@ beforeAll(async () => {
     },
   }));
 
-  vi.doMock("../src/services/documentService.js", () => ({
-    uploadDocumentToStorage: mocks.uploadDocumentToStorage,
-    cleanupDocumentFromStorage: mocks.cleanupDocumentFromStorage,
+  vi.doMock("../src/config/env.js", () => ({
+    env: {
+      supabase: {
+        documentBucket: "hosa-documents",
+      },
+    },
+  }));
+
+  vi.doMock("../src/config/db.js", () => ({
+    withTransaction: mocks.withTransaction,
+  }));
+
+  vi.doMock("../src/services/directUploadService.js", () => ({
+    createDirectUploadAuthorization:
+      mocks.createDirectUploadAuthorization,
+    verifyDirectUpload: mocks.verifyDirectUpload,
+  }));
+
+  vi.doMock("../src/models/directUploadAuthorizationModel.js", () => ({
+    bindAndConsumeDirectUploadAuthorization:
+      mocks.bindAndConsumeDirectUploadAuthorization,
   }));
 
   vi.doMock("../src/services/auditService.js", () => ({
@@ -87,6 +111,7 @@ beforeAll(async () => {
   ({
     viewDocumentFile,
     downloadDocumentFile,
+    createDocumentUploadAuthorization,
     handleUpload,
   } = await import("../src/controllers/documentController.js"));
 
@@ -125,6 +150,8 @@ function createMocks({
     type: vi.fn().mockReturnThis(),
     set: vi.fn().mockReturnThis(),
     send: vi.fn().mockReturnThis(),
+    redirect: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
   };
 
   return { req, res, next: vi.fn() };
@@ -135,19 +162,18 @@ describe("Document Controller Access and Downloads", () => {
     vi.clearAllMocks();
 
     mocks.storageFrom.mockReturnValue({
-      download: mocks.storageDownload,
+      createSignedUrl: mocks.storageCreateSignedUrl,
     });
 
-    mocks.storageDownload.mockResolvedValue({
+    mocks.storageCreateSignedUrl.mockResolvedValue({
       data: {
-        type: "application/pdf",
-        arrayBuffer: async () => Buffer.from("PDF test content"),
+        signedUrl: "https://storage.example.test/signed-document",
       },
       error: null,
     });
   });
 
-  it("allows a super admin to access a super-admin-only document", async () => {
+  it("allows a super admin to access a super-admin-only PDF using an inline signed URL", async () => {
     const { req, res, next } = createMocks({
       userRoles: ["super_admin"],
     });
@@ -161,21 +187,19 @@ describe("Document Controller Access and Downloads", () => {
 
     expect(mocks.getDocumentById).toHaveBeenCalledWith("document-123");
     expect(mocks.storageFrom).toHaveBeenCalledWith("hosa-documents");
-    expect(mocks.storageDownload).toHaveBeenCalledWith(document.file_path);
-
+    expect(mocks.storageCreateSignedUrl).toHaveBeenCalledWith(
+      document.file_path,
+      60,
+      {},
+    );
     expect(res.set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        "Cache-Control": "private, no-store",
-        "Content-Type": "application/pdf",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": expect.stringContaining("inline;"),
-      }),
+      "Cache-Control",
+      "private, no-store",
     );
-
-    expect(res.send).toHaveBeenCalledWith(
-      Buffer.from("PDF test content"),
+    expect(res.redirect).toHaveBeenCalledWith(
+      302,
+      "https://storage.example.test/signed-document",
     );
-
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -189,29 +213,17 @@ describe("Document Controller Access and Downloads", () => {
       file_name: "HOSA Constitution.docx",
     });
 
-    mocks.storageDownload.mockResolvedValueOnce({
-      data: {
-        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        arrayBuffer: async () => Buffer.from("DOCX test content"),
-      },
-      error: null,
-    });
-
     await viewDocumentFile(req, res, next);
 
-    expect(res.set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        "Content-Disposition": expect.stringContaining("attachment;"),
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "X-Content-Type-Options": "nosniff",
-      }),
+    expect(mocks.storageCreateSignedUrl).toHaveBeenCalledWith(
+      document.file_path,
+      60,
+      { download: "HOSA Constitution.docx" },
     );
-
-    expect(res.send).toHaveBeenCalledWith(
-      Buffer.from("DOCX test content"),
+    expect(res.redirect).toHaveBeenCalledWith(
+      302,
+      "https://storage.example.test/signed-document",
     );
-
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -227,14 +239,15 @@ describe("Document Controller Access and Downloads", () => {
 
     await downloadDocumentFile(req, res, next);
 
-    expect(mocks.storageDownload).toHaveBeenCalledWith(document.file_path);
-
-    expect(res.set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        "Content-Disposition": expect.stringContaining("attachment;"),
-      }),
+    expect(mocks.storageCreateSignedUrl).toHaveBeenCalledWith(
+      document.file_path,
+      60,
+      { download: "HOSA Constitution.pdf" },
     );
-
+    expect(res.redirect).toHaveBeenCalledWith(
+      302,
+      "https://storage.example.test/signed-document",
+    );
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -247,12 +260,15 @@ describe("Document Controller Access and Downloads", () => {
 
     await downloadDocumentFile(req, res, next);
 
-    expect(mocks.storageDownload).toHaveBeenCalledWith(document.file_path);
-    expect(res.send).toHaveBeenCalledOnce();
+    expect(mocks.storageCreateSignedUrl).toHaveBeenCalledOnce();
+    expect(res.redirect).toHaveBeenCalledWith(
+      302,
+      "https://storage.example.test/signed-document",
+    );
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("denies unapproved members access to approved-member documents", async () => {
+  it("denies unapproved members before accessing private storage", async () => {
     const { req, res, next } = createMocks();
 
     mocks.getDocumentById.mockResolvedValueOnce(document);
@@ -264,8 +280,7 @@ describe("Document Controller Access and Downloads", () => {
     expect(res.send).toHaveBeenCalledWith(
       "You are not authorized to access this document.",
     );
-
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
     expect(mocks.storageFrom).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -283,7 +298,7 @@ describe("Document Controller Access and Downloads", () => {
     await viewDocumentFile(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -300,7 +315,7 @@ describe("Document Controller Access and Downloads", () => {
     await downloadDocumentFile(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -316,8 +331,7 @@ describe("Document Controller Access and Downloads", () => {
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.type).toHaveBeenCalledWith("text/plain");
     expect(res.send).toHaveBeenCalledWith("Document not found.");
-
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -334,7 +348,7 @@ describe("Document Controller Access and Downloads", () => {
     await downloadDocumentFile(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -347,10 +361,10 @@ describe("Document Controller Access and Downloads", () => {
     await downloadDocumentFile(req, res, next);
 
     expect(next).toHaveBeenCalledWith(error);
-    expect(mocks.storageDownload).not.toHaveBeenCalled();
+    expect(mocks.storageCreateSignedUrl).not.toHaveBeenCalled();
   });
 
-  it("passes storage download errors to the error handler", async () => {
+  it("passes signed URL creation errors to the error handler", async () => {
     const { req, res, next } = createMocks({
       userRoles: ["super_admin"],
     });
@@ -360,7 +374,7 @@ describe("Document Controller Access and Downloads", () => {
       access_level: DOCUMENT_ACCESS_LEVELS.SUPER_ADMIN_ONLY,
     });
 
-    mocks.storageDownload.mockResolvedValueOnce({
+    mocks.storageCreateSignedUrl.mockResolvedValueOnce({
       data: null,
       error: { message: "Storage unavailable" },
     });
@@ -369,30 +383,53 @@ describe("Document Controller Access and Downloads", () => {
 
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "Document storage download failed: Storage unavailable",
+        message: "Document signed URL creation failed: Storage unavailable",
       }),
     );
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect when storage returns no signed URL", async () => {
+    const { req, res, next } = createMocks({
+      userRoles: ["super_admin"],
+    });
+
+    mocks.getDocumentById.mockResolvedValueOnce({
+      ...document,
+      access_level: DOCUMENT_ACCESS_LEVELS.SUPER_ADMIN_ONLY,
+    });
+
+    mocks.storageCreateSignedUrl.mockResolvedValueOnce({
+      data: {},
+      error: null,
+    });
+
+    await downloadDocumentFile(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Document signed URL creation failed: No URL returned.",
+      }),
+    );
+    expect(res.redirect).not.toHaveBeenCalled();
   });
 });
-
-describe("Document Controller Upload Cleanup", () => {
+describe("Document Controller Direct Upload", () => {
   function createUploadMocks() {
     const req = {
       body: {
         title: "HOSA Constitution",
         description: "Official constitution",
         access_level: "approved_members",
-      },
-      file: {
-        buffer: Buffer.from("test document"),
-        mimetype: "application/pdf",
-        originalname: "constitution.pdf",
+        upload_nonce: "upload-nonce-123",
       },
       user: { id: "user-123" },
       flash: vi.fn(),
     };
 
     const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
       redirect: vi.fn().mockReturnThis(),
     };
 
@@ -402,11 +439,22 @@ describe("Document Controller Upload Cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    mocks.uploadDocumentToStorage.mockResolvedValue(
-      "document-uuid.pdf",
-    );
+    mocks.createDirectUploadAuthorization.mockResolvedValue({
+      nonce: "upload-nonce-123",
+      signedUrl: "https://storage.example.test/upload",
+      token: "upload-token",
+    });
 
-    mocks.cleanupDocumentFromStorage.mockResolvedValue(undefined);
+    mocks.verifyDirectUpload.mockResolvedValue({
+      nonce: "upload-nonce-123",
+      originalName: "constitution.pdf",
+      storagePath: "documents/generated-uuid.pdf",
+      bucketId: "hosa-documents",
+    });
+
+    mocks.withTransaction.mockImplementation(async (callback) =>
+      callback(mocks.transactionClient),
+    );
 
     mocks.createDocument.mockResolvedValue({
       id: "document-123",
@@ -414,56 +462,290 @@ describe("Document Controller Upload Cleanup", () => {
       access_level: "approved_members",
     });
 
+    mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValue(true);
     mocks.auditLog.mockResolvedValue(undefined);
   });
 
-  it("saves document metadata and audits a successful upload", async () => {
-    const { req, res, next } = createUploadMocks();
+  describe("createDocumentUploadAuthorization", () => {
+    it("creates a document upload authorization", async () => {
+      const { req, res, next } = createUploadMocks();
 
-    await handleUpload(req, res, next);
+      req.body = {
+        originalName: "constitution.pdf",
+        fileSizeBytes: 1024,
+        mimeType: "application/pdf",
+      };
 
-    expect(mocks.uploadDocumentToStorage).toHaveBeenCalledWith(
-      "user-123",
-      req.file.buffer,
-      "application/pdf",
-      "constitution.pdf",
-    );
+      await createDocumentUploadAuthorization(req, res, next);
 
-    expect(mocks.createDocument).toHaveBeenCalledWith({
-      title: "HOSA Constitution",
-      description: "Official constitution",
-      fileName: "constitution.pdf",
-      filePath: "document-uuid.pdf",
-      uploadedBy: "user-123",
-      accessLevel: "approved_members",
+      expect(mocks.createDirectUploadAuthorization).toHaveBeenCalledWith({
+        userId: "user-123",
+        featureKey: "document",
+        originalName: "constitution.pdf",
+        fileSizeBytes: 1024,
+        mimeType: "application/pdf",
+        resourceType: "document",
+        resourceId: null,
+        context: {},
+      });
+
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        ok: true,
+        nonce: "upload-nonce-123",
+        signedUrl: "https://storage.example.test/upload",
+        token: "upload-token",
+      });
+      expect(next).not.toHaveBeenCalled();
     });
 
-    expect(mocks.auditLog).toHaveBeenCalledOnce();
-    expect(mocks.cleanupDocumentFromStorage).not.toHaveBeenCalled();
+    it("returns client validation errors as JSON", async () => {
+      const { req, res, next } = createUploadMocks();
+      const error = new Error("Unsupported document type.");
+      error.status = 400;
 
-    expect(req.flash).toHaveBeenCalledWith(
-      "success",
-      'Document "HOSA Constitution" uploaded successfully.',
-    );
+      mocks.createDirectUploadAuthorization.mockRejectedValueOnce(error);
 
-    expect(res.redirect).toHaveBeenCalledWith("/super/documents");
-    expect(next).not.toHaveBeenCalled();
+      await createDocumentUploadAuthorization(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        ok: false,
+        message: "Unsupported document type.",
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("passes server errors to the error handler", async () => {
+      const { req, res, next } = createUploadMocks();
+      const error = new Error("Storage unavailable");
+
+      mocks.createDirectUploadAuthorization.mockRejectedValueOnce(error);
+
+      await createDocumentUploadAuthorization(req, res, next);
+
+      expect(mocks.loggerError).toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(error);
+      expect(res.json).not.toHaveBeenCalled();
+    });
   });
 
-  it("cleans up the uploaded file when the database insert fails", async () => {
-    const { req, res, next } = createUploadMocks();
-    const databaseError = new Error("Database insert failed");
+  describe("handleUpload", () => {
+    it("verifies the upload, saves metadata, consumes authorization, and audits success", async () => {
+      const { req, res, next } = createUploadMocks();
 
-    mocks.createDocument.mockRejectedValueOnce(databaseError);
+      await handleUpload(req, res, next);
 
-    await handleUpload(req, res, next);
+      expect(mocks.verifyDirectUpload).toHaveBeenCalledWith({
+        nonce: "upload-nonce-123",
+        userId: "user-123",
+        featureKey: "document",
+        resourceType: "document",
+        context: {},
+      });
 
-    expect(mocks.cleanupDocumentFromStorage).toHaveBeenCalledWith(
-      "document-uuid.pdf",
-    );
+      expect(mocks.withTransaction).toHaveBeenCalledOnce();
 
-    expect(mocks.auditLog).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith(databaseError);
-    expect(res.redirect).not.toHaveBeenCalled();
+      expect(mocks.createDocument).toHaveBeenCalledWith({
+        title: "HOSA Constitution",
+        description: "Official constitution",
+        fileName: "constitution.pdf",
+        filePath: "documents/generated-uuid.pdf",
+        uploadedBy: "user-123",
+        accessLevel: "approved_members",
+        client: mocks.transactionClient,
+      });
+
+      expect(
+        mocks.bindAndConsumeDirectUploadAuthorization,
+      ).toHaveBeenCalledWith(mocks.transactionClient, {
+        nonce: "upload-nonce-123",
+        userId: "user-123",
+        featureKey: "document",
+        bucketId: "hosa-documents",
+        storagePath: "documents/generated-uuid.pdf",
+        resourceType: "document",
+        resourceId: "document-123",
+      });
+
+      expect(mocks.auditLog).toHaveBeenCalledWith({
+        req,
+        action: "document.upload",
+        targetType: "document",
+        targetId: "document-123",
+        metadata: {
+          title: "HOSA Constitution",
+          accessLevel: "approved_members",
+        },
+      });
+
+      expect(req.flash).toHaveBeenCalledWith(
+        "success",
+        'Document "HOSA Constitution" uploaded successfully.',
+      );
+
+      expect(res.redirect).toHaveBeenCalledWith("/super/documents");
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("trims title and description before saving metadata", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      req.body.title = "  HOSA Constitution  ";
+      req.body.description = "  Official constitution  ";
+
+      await handleUpload(req, res, next);
+
+      expect(mocks.createDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "HOSA Constitution",
+          description: "Official constitution",
+        }),
+      );
+
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("uses the default super-admin-only access level when omitted", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      delete req.body.access_level;
+
+      await handleUpload(req, res, next);
+
+      expect(mocks.createDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accessLevel: "super_admin_only",
+        }),
+      );
+
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("rejects an empty title before verifying the upload", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      req.body.title = "   ";
+
+      await handleUpload(req, res, next);
+
+      expect(req.flash).toHaveBeenCalledWith(
+        "error",
+        "Title is required.",
+      );
+      expect(res.redirect).toHaveBeenCalledWith("/super/documents");
+      expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+      expect(mocks.withTransaction).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("rejects an invalid access level before verifying the upload", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      req.body.access_level = "public";
+
+      await handleUpload(req, res, next);
+
+      expect(req.flash).toHaveBeenCalledWith(
+        "error",
+        "Invalid document access level.",
+      );
+      expect(res.redirect).toHaveBeenCalledWith("/super/documents");
+      expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+      expect(mocks.withTransaction).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("rejects a missing upload nonce before verifying the upload", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      delete req.body.upload_nonce;
+
+      await handleUpload(req, res, next);
+
+      expect(req.flash).toHaveBeenCalledWith(
+        "error",
+        "Please select and upload a document first.",
+      );
+      expect(res.redirect).toHaveBeenCalledWith("/super/documents");
+      expect(mocks.verifyDirectUpload).not.toHaveBeenCalled();
+      expect(mocks.withTransaction).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("passes upload verification failures to the error handler", async () => {
+      const { req, res, next } = createUploadMocks();
+      const error = new Error("Uploaded file verification failed");
+
+      mocks.verifyDirectUpload.mockRejectedValueOnce(error);
+
+      await handleUpload(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(error);
+      expect(mocks.withTransaction).not.toHaveBeenCalled();
+      expect(mocks.createDocument).not.toHaveBeenCalled();
+      expect(mocks.auditLog).not.toHaveBeenCalled();
+    });
+
+    it("rejects an expired or already-consumed authorization", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      mocks.bindAndConsumeDirectUploadAuthorization.mockResolvedValueOnce(
+        false,
+      );
+
+      await handleUpload(req, res, next);
+
+      expect(mocks.createDocument).toHaveBeenCalledOnce();
+      expect(
+        mocks.bindAndConsumeDirectUploadAuthorization,
+      ).toHaveBeenCalledOnce();
+
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            "The document upload authorization has expired or was already used.",
+          status: 409,
+        }),
+      );
+
+      expect(mocks.auditLog).not.toHaveBeenCalled();
+      expect(res.redirect).not.toHaveBeenCalled();
+    });
+
+    it("passes document database errors to the error handler", async () => {
+      const { req, res, next } = createUploadMocks();
+      const databaseError = new Error("Database insert failed");
+
+      mocks.createDocument.mockRejectedValueOnce(databaseError);
+
+      await handleUpload(req, res, next);
+
+      expect(mocks.verifyDirectUpload).toHaveBeenCalledOnce();
+      expect(mocks.withTransaction).toHaveBeenCalledOnce();
+      expect(next).toHaveBeenCalledWith(databaseError);
+      expect(mocks.bindAndConsumeDirectUploadAuthorization).not.toHaveBeenCalled();
+      expect(mocks.auditLog).not.toHaveBeenCalled();
+      expect(res.redirect).not.toHaveBeenCalled();
+    });
+
+    it("does not audit or redirect when authorization consumption fails", async () => {
+      const { req, res, next } = createUploadMocks();
+
+      mocks.bindAndConsumeDirectUploadAuthorization.mockRejectedValueOnce(
+        new Error("Authorization consumption failed"),
+      );
+
+      await handleUpload(req, res, next);
+
+      expect(mocks.createDocument).toHaveBeenCalledOnce();
+      expect(mocks.auditLog).not.toHaveBeenCalled();
+      expect(res.redirect).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Authorization consumption failed",
+        }),
+      );
+    });
   });
 });

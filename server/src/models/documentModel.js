@@ -71,12 +71,15 @@ export async function createDocument({
   filePath,
   uploadedBy,
   accessLevel = DOCUMENT_ACCESS_LEVELS.SUPER_ADMIN_ONLY,
+  client = null,
 }) {
   if (!Object.values(DOCUMENT_ACCESS_LEVELS).includes(accessLevel)) {
     throw new Error("Invalid document access level.");
   }
 
-  const { rows } = await query(
+  const executeQuery = client ? client.query.bind(client) : query;
+
+  const { rows } = await executeQuery(
     `INSERT INTO documents (
         title,
         description,

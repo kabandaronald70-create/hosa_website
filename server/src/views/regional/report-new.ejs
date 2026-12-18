@@ -11,8 +11,9 @@
 </div>
 
 <div class="card" style="max-width: 700px">
-  <form method="post" action="/regional/reports" enctype="multipart/form-data">
+  <form method="post" action="/regional/reports" data-regional-report-direct-upload data-upload-authorization-url="/regional/reports/upload-authorization">
     <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>" />
+    <input type="hidden" name="upload_nonce" value="" data-regional-report-upload-nonce />
 
     <div class="field">
       <label>Report Title</label>
@@ -47,10 +48,10 @@
 
     <div class="field">
       <label>Attach Document (Optional PDF)</label>
-      <input type="file" name="file" accept=".pdf,application/pdf" />
+      <input type="file" accept=".pdf,application/pdf" data-regional-report-file-input />
       <small class="field__hint">
-        PDF documents only. Maximum file size: 10 MB.
-      </small>
+        PDF documents only. Maximum file size: 10 MB.</small>
+      <div data-regional-report-upload-status aria-live="polite"></div>
     </div>
 
     <div

@@ -1,15 +1,18 @@
 import { query } from "../config/db.js";
 
-export async function createRegionalReport({
-  region,
-  title,
-  reportType,
-  content,
-  filePath,
-  fileName,
-  submittedBy,
-}) {
-  const { rows } = await query(
+export async function createRegionalReport(
+  {
+    region,
+    title,
+    reportType,
+    content,
+    filePath,
+    fileName,
+    submittedBy,
+  },
+  client = null,
+) {
+  const { rows } = await (client || query)(
     `INSERT INTO regional_reports 
        (region, title, report_type, content, file_path, file_name, submitted_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7)

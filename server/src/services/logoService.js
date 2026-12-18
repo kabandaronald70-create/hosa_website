@@ -64,6 +64,21 @@ export async function uploadBusinessLogo(
   return data.publicUrl;
 }
 
+export function getBusinessLogoPublicUrl(storagePath) {
+  if (typeof storagePath !== "string" || !storagePath.trim()) {
+    throw httpError(400, "INVALID_STORAGE_PATH", "A valid business logo path is required.");
+  }
+
+  const { data } = supabase.storage
+    .from(env.supabase.businessLogoBucket)
+    .getPublicUrl(storagePath);
+
+  if (!data?.publicUrl) {
+    throw httpError(502, "STORAGE_URL_FAILED", "Could not retrieve the business logo URL.");
+  }
+
+  return data.publicUrl;
+}
 export async function removeBusinessLogo(publicUrl, userId) {
   if (!publicUrl || !userId) return;
 

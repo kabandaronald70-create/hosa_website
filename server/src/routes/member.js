@@ -16,10 +16,11 @@ import {
   actionCreateBusiness,
   showEditBusinessForm,
   actionUpdateBusiness,
+  createBusinessLogoUploadAuthorization,
+  createBusinessEditLogoUploadAuthorization,
 } from "../controllers/businessController.js";
 import { requireAuth } from "../middleware/auth.js";
 import { csrfCheck } from "../middleware/csrf.js";
-import { uploadLogo, uploadContributionProof } from "../middleware/upload.js";
 import {
   showMyNetworkRequests,
   actionCreateRequest,
@@ -28,6 +29,7 @@ import {
 import {
   showMyContributions,
   showMyContributionProof,
+  createContributionProofUploadAuthorization,
   actionSubmitContribution,
 } from "../controllers/financeController.js";
 
@@ -69,9 +71,14 @@ router.post("/report", requireAuth, submitReport);
 // Business Directory (Member Dashboard)
 router.get("/dashboard/businesses", requireAuth, showMyBusinesses);
 router.post(
+  "/dashboard/businesses/upload-authorization",
+  requireAuth,
+  csrfCheck,
+  createBusinessLogoUploadAuthorization,
+);
+router.post(
   "/dashboard/businesses",
   requireAuth,
-  uploadLogo,
   csrfCheck,
   actionCreateBusiness,
 );
@@ -79,9 +86,14 @@ router.post(
 // Edit Business Routes
 router.get("/dashboard/businesses/:id/edit", requireAuth, showEditBusinessForm);
 router.post(
+  "/dashboard/businesses/:id/logo-upload-authorization",
+  requireAuth,
+  csrfCheck,
+  createBusinessEditLogoUploadAuthorization,
+);
+router.post(
   "/dashboard/businesses/:id/edit",
   requireAuth,
-  uploadLogo,
   csrfCheck,
   actionUpdateBusiness,
 );
@@ -97,9 +109,15 @@ router.post(
 router.get("/dashboard/contributions", requireAuth, showMyContributions);
 
 router.post(
+  "/dashboard/contributions/upload-authorization",
+  requireAuth,
+  csrfCheck,
+  createContributionProofUploadAuthorization,
+);
+
+router.post(
   "/dashboard/contributions",
   requireAuth,
-  uploadContributionProof,
   csrfCheck,
   actionSubmitContribution,
 );

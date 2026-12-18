@@ -19,12 +19,16 @@ import {
   decideProjectApproval,
 } from "../models/projectModel.js";
 import { listRegionalExpensesForProjectsManagerReview } from "../models/financeModel.js";
+import { createProjectSignedUrl } from "../services/projectFileService.js";
+import { withTransaction } from "../config/db.js";
 import {
-  uploadProjectFile,
-  uploadProjectImage,
-  createProjectSignedUrl,
-  cleanupProjectFile,
-} from "../services/projectFileService.js";
+  createDirectUploadAuthorization,
+  verifyDirectUpload,
+} from "../services/directUploadService.js";
+import {
+  bindAndConsumeDirectUploadAuthorization,
+  consumeDirectUploadAuthorization,
+} from "../models/directUploadAuthorizationModel.js";
 import { auditLog } from "../services/auditService.js";
 import {
   notifyProjectProposalSubmitted,
@@ -133,12 +137,42 @@ export async function showAdminProjects(req, res, next) {
       canManageProjects: canManageProjects(req),
       canReviewRegionalExpenses,
       regionalExpenses,
+      projectManagementPage: true,
       layout: "layouts/app",
     });
   } catch (err) {
     next(err);
   }
 }
+export async function createProjectImageUploadAuthorization(req, res, next) {
+  try {
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "project_image",
+      originalName: req.body?.originalName,
+      fileSizeBytes: req.body?.fileSizeBytes,
+      mimeType: req.body?.mimeType,
+      resourceType: "project",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    return next(err);
+  }
+}
+
 export async function actionCreateProject(req, res, next) {
   try {
     const {
@@ -152,19 +186,21 @@ export async function actionCreateProject(req, res, next) {
       lead_user_id,
     } = req.body;
 
-    let imagePath = null;
-    if (req.file) {
-      imagePath = await uploadProjectImage(
-        req.user.id,
-        req.file.buffer,
-        req.file.mimetype,
-        req.file.originalname,
-      );
+    let verifiedUpload = null;
+
+    if (req.body.upload_nonce) {
+      verifiedUpload = await verifyDirectUpload({
+        nonce: req.body.upload_nonce,
+        userId: req.user.id,
+        featureKey: "project_image",
+        resourceType: "project",
+        resourceId: null,
+        context: {},
+      });
     }
 
-    let created;
-    try {
-      created = await createProject({
+    const created = await withTransaction(async (client) => {
+      const project = await createProject({
         title,
         description,
         region,
@@ -175,22 +211,48 @@ export async function actionCreateProject(req, res, next) {
         leadUserId: lead_user_id || null,
         createdBy: req.user.id,
         proposalSource: "projects_manager",
-        imagePath,
-      });
-    } catch (err) {
-      await cleanupProjectFile(imagePath);
-      throw err;
-    }
+        imagePath: verifiedUpload?.storagePath || null,
+      }, client);
+
+      if (verifiedUpload) {
+        const consumed = await bindAndConsumeDirectUploadAuthorization(
+          client,
+          {
+            nonce: verifiedUpload.nonce,
+            userId: req.user.id,
+            featureKey: "project_image",
+            bucketId: verifiedUpload.bucketId,
+            storagePath: verifiedUpload.storagePath,
+            resourceType: "project",
+            resourceId: project.id,
+          },
+        );
+
+        if (!consumed) {
+          const error = new Error(
+            "The project image authorization is invalid or has expired.",
+          );
+          error.status = 409;
+          throw error;
+        }
+      }
+
+      return project;
+    });
 
     await notifyProjectProposalSubmitted(created);
 
     req.flash("success", "Project proposal submitted.");
-    res.redirect("/admin/projects");
+    return res.redirect("/admin/projects");
   } catch (err) {
-    next(err);
+    if (err.status && err.status < 500) {
+      req.flash("error", err.message);
+      return res.redirect("/admin/projects");
+    }
+
+    return next(err);
   }
 }
-
 export async function actionUpdateProjectStatus(req, res, next) {
   try {
     const { id } = req.params;
@@ -261,54 +323,133 @@ export async function actionUpdateMilestoneStatus(req, res, next) {
 // Project Files (Uploads)
 // ---------------------------------------------------------------------------
 
+export async function createProjectAttachmentUploadAuthorization(
+  req,
+  res,
+  next,
+) {
+  try {
+    const { id } = req.params;
+    const project = await getProjectById(id);
+
+    if (!project) {
+      return res.status(404).json({
+        ok: false,
+        message: "Project not found.",
+      });
+    }
+
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "project_attachment",
+      originalName: req.body?.originalName,
+      fileSizeBytes: req.body?.fileSizeBytes,
+      mimeType: req.body?.mimeType,
+      resourceType: "project",
+      resourceId: project.id,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    return next(err);
+  }
+}
+
 export async function actionUploadProjectFile(req, res, next) {
   try {
     const { id } = req.params;
-    const { title, description } = req.body;
+    const { title, description, upload_nonce } = req.body;
 
-    if (!req.file) {
-      req.flash("error", "Please select a file to upload.");
+    if (!upload_nonce) {
+      req.flash("error", "Please select and upload a file first.");
       return res.redirect(`/admin/projects/${id}`);
     }
 
-    // Upload to Supabase Storage
-    const { storagePath, originalName } = await uploadProjectFile(
-      req.user.id,
-      req.file.buffer,
-      req.file.mimetype,
-      req.file.originalname,
-    );
+    const project = await getProjectById(id);
 
-    // Save metadata to DB
-    try {
-      await createAttachment({
-        projectId: id,
+    if (!project) {
+      req.flash("error", "Project not found.");
+      return res.redirect("/admin/projects");
+    }
+
+    const verifiedUpload = await verifyDirectUpload({
+      nonce: upload_nonce,
+      userId: req.user.id,
+      featureKey: "project_attachment",
+      resourceType: "project",
+      resourceId: project.id,
+      context: {},
+    });
+
+    const attachment = await withTransaction(async (client) => {
+      const created = await createAttachment({
+        projectId: project.id,
         title,
         description,
-        filePath: storagePath,
-        fileName: originalName,
+        filePath: verifiedUpload.storagePath,
+        fileName: verifiedUpload.originalName,
         uploadedBy: req.user.id,
+        client,
       });
-    } catch (err) {
-      await cleanupProjectFile(storagePath);
-      throw err;
-    }
+
+      const consumed = await consumeDirectUploadAuthorization(
+        client,
+        {
+          nonce: verifiedUpload.nonce,
+          userId: req.user.id,
+          featureKey: "project_attachment",
+          bucketId: verifiedUpload.bucketId,
+          storagePath: verifiedUpload.storagePath,
+          resourceType: "project",
+          resourceId: project.id,
+        },
+      );
+
+      if (!consumed) {
+        const error = new Error(
+          "The attachment authorization is invalid or has expired.",
+        );
+        error.status = 409;
+        throw error;
+      }
+
+      return created;
+    });
 
     await auditLog({
       req,
       action: "project.file_uploaded",
       targetType: "project",
       targetId: id,
-      metadata: { title, file: originalName },
+      metadata: {
+        title,
+        file: verifiedUpload.originalName,
+        attachmentId: attachment.id,
+      },
     });
 
     req.flash("success", "File uploaded successfully.");
-    res.redirect(`/admin/projects/${id}`);
+    return res.redirect(`/admin/projects/${id}`);
   } catch (err) {
-    next(err);
+    if (err.status && err.status < 500) {
+      req.flash("error", err.message);
+      return res.redirect(`/admin/projects/${req.params.id}`);
+    }
+
+    return next(err);
   }
 }
-
 export async function actionUpdateProject(req, res, next) {
   try {
     const { id } = req.params;
@@ -402,6 +543,7 @@ export async function showAdminProjectDetail(req, res, next) {
       milestones,
       attachments,
       canManageProjects: canManageProjects(req),
+      projectManagementPage: true,
       layout: "layouts/app",
     });
   } catch (err) {

@@ -7,8 +7,8 @@
   ).length;
   const remainingDocuments = Math.max(0, 3 - supportingCount);
   const formAction = isEditing
-    ? `/dashboard/event-submissions/${submission.id}`
-    : "/dashboard/event-submissions";
+    ? `/dashboard/event-submissions/${submission.id}/direct`
+    : "/dashboard/event-submissions/direct";
 %>
 
 <section class="page-header" style="margin-bottom: var(--space-5);">
@@ -36,7 +36,6 @@
 <form
   method="post"
   action="<%= formAction %>"
-  enctype="multipart/form-data"
   data-direct-upload
   data-submission-id="<%= submission?.id || "" %>"
   data-remaining-documents="<%= remainingDocuments %>"

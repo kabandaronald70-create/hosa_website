@@ -31,6 +31,8 @@ import {
 import {
   showAdminProjects,
   showAdminProjectDetail,
+  createProjectImageUploadAuthorization,
+  createProjectAttachmentUploadAuthorization,
   actionCreateProject,
   actionUpdateProjectStatus,
   actionCreateMilestone,
@@ -623,12 +625,20 @@ router.get(
   showAdminProjects,
 );
 
+// Create project image upload authorization.
+router.post(
+  "/admin/projects/upload-image-authorization",
+  requireAuth,
+  requireProjectMutationAccess,
+  csrfCheck,
+  createProjectImageUploadAuthorization,
+);
+
 // Create project: Super Admin or Projects Manager.
 router.post(
   "/admin/projects",
   requireAuth,
   requireProjectMutationAccess,
-  upload.single("image"),
   csrfCheck,
   actionCreateProject,
 );
@@ -697,12 +707,20 @@ router.post(
   actionUpdateFundsRaised,
 );
 
-// File uploads: Super Admin or Projects Manager.
+// Project attachment upload authorization.
+router.post(
+  "/admin/projects/:id/files/upload-authorization",
+  requireAuth,
+  requireProjectMutationAccess,
+  csrfCheck,
+  createProjectAttachmentUploadAuthorization,
+);
+
+// Finalize project attachment metadata.
 router.post(
   "/admin/projects/:id/files",
   requireAuth,
   requireProjectMutationAccess,
-  upload.single("file"),
   csrfCheck,
   actionUploadProjectFile,
 );

@@ -1,6 +1,6 @@
-﻿<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5);">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5);">
   <h1 style="margin: 0;">Projects Management</h1>
-  <a href="/admin" class="btn btn--ghost">← Back to Admin</a>
+  <a href="/admin" class="btn btn--ghost">â† Back to Admin</a>
 </div>
 
 <div style="display: grid; grid-template-columns: 1fr; gap: var(--space-5);">
@@ -55,7 +55,7 @@
 
             <p style="font-size: var(--text-xs); color: var(--text-muted);">
               Submitted:
-              <%= e.created_at ? new Date(e.created_at).toLocaleString() : "—" %>
+              <%= e.created_at ? new Date(e.created_at).toLocaleString() : "â€”" %>
             </p>
 
             <div style="display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3);">
@@ -83,7 +83,7 @@
                   minlength="5"
                   maxlength="500"
                   required
-                  placeholder="Explain why this request is being rejected (5–500 characters)."></textarea>
+                  placeholder="Explain why this request is being rejected (5â€“500 characters)."></textarea>
 
                 <button type="submit" class="btn btn--ghost btn--sm"
                   onclick="return confirm('Reject this Regional Outreach expense request?')">
@@ -104,8 +104,9 @@
     <div class="card">
       <h2 style="margin-top: 0;">Submit New Project Proposal</h2>
 
-      <form method="post" action="/admin/projects" enctype="multipart/form-data" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3);">
+      <form method="post" action="/admin/projects" data-project-direct-upload data-upload-type="image" data-upload-authorization-url="/admin/projects/upload-image-authorization" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3);">
         <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+        <input type="hidden" name="upload_nonce" data-project-upload-nonce>
 
         <div class="field">
           <label>Title</label>
@@ -144,9 +145,10 @@
 
         <div class="field" style="grid-column: 1 / -1;">
           <label>Project Cover Image (Optional)</label>
-          <input type="file" name="image" accept="image/*" style="padding: 4px; font-size: 12px;">
+          <input type="file" data-project-file-input accept="image/jpeg,image/png,image/webp" style="padding: 4px; font-size: 12px;">
         </div>
 
+        <p data-project-upload-status role="status" style="grid-column: 1 / -1; margin: 0;"></p>
         <button type="submit" class="btn btn--primary" style="grid-column: 1 / -1;">Submit Proposal</button>
       </form>
     </div>
@@ -161,7 +163,7 @@
         <span class="badge badge--<%= p.status === 'approved' ? 'success' : p.status === 'completed' ? 'primary' : 'warning' %>"><%= p.status %></span>
       </div>
 
-      <p><%= p.region %> Region · Budget: UGX <%= Number(p.budget).toLocaleString() %></p>
+      <p><%= p.region %> Region Â· Budget: UGX <%= Number(p.budget).toLocaleString() %></p>
 
       <!-- Actions -->
       <div style="margin-top: var(--space-3); display: flex; gap: var(--space-2); flex-wrap: wrap;">
@@ -277,7 +279,7 @@
                 <option value="">None</option>
                 <% outreachOfficers.forEach(o => { %>
                   <option value="<%= o.office_title.replace('Outreach Officer (', '').replace(')', '') %>">
-                    <%= o.first_name %> <%= o.last_name %> — <%= o.office_title.replace('Outreach Officer (', '').replace(')', '') %>
+                    <%= o.first_name %> <%= o.last_name %> â€” <%= o.office_title.replace('Outreach Officer (', '').replace(')', '') %>
                   </option>
                 <% }) %>
               </select>
@@ -292,8 +294,9 @@
 
           <h3 style="margin-top: 0; font-size: var(--text-sm);">Upload Project File</h3>
 
-          <form method="post" action="/admin/projects/<%= p.id %>/files" enctype="multipart/form-data" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2);">
+          <form method="post" action="/admin/projects/<%= p.id %>/files" data-project-direct-upload data-upload-type="attachment" data-upload-authorization-url="/admin/projects/<%= p.id %>/files/upload-authorization" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2);">
             <input type="hidden" name="<%= csrfField %>" value="<%= csrfToken %>">
+            <input type="hidden" name="upload_nonce" data-project-upload-nonce>
 
             <div class="field" style="margin: 0;">
               <label style="font-size: 10px;">File Title</label>
@@ -302,7 +305,7 @@
 
             <div class="field" style="margin: 0;">
               <label style="font-size: 10px;">Select File</label>
-              <input type="file" name="file" required style="padding: 4px; font-size: 12px;">
+              <input type="file" data-project-file-input required accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="padding: 4px; font-size: 12px;">
             </div>
 
             <div class="field" style="margin: 0; grid-column: 1 / -1;">
@@ -310,6 +313,7 @@
               <input type="text" name="description" style="padding: 4px; font-size: 12px;">
             </div>
 
+            <p data-project-upload-status role="status" style="grid-column: 1 / -1; margin: 0;"></p>
             <button type="submit" class="btn btn--ghost btn--sm" style="grid-column: 1 / -1; margin-top: 4px;">Upload File</button>
           </form>
         </div>

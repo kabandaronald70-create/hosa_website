@@ -1,4 +1,3 @@
-import multer from "multer";
 import {
   listDocuments,
   createDocument,
@@ -8,43 +7,21 @@ import {
   DOCUMENT_ACCESS_LEVELS,
   updateDocumentAccessLevel,
 } from "../models/documentModel.js";
-import {
-  uploadDocumentToStorage,
-  cleanupDocumentFromStorage,
-} from "../services/documentService.js";
+
 import { env } from "../config/env.js";
 import { auditLog } from "../services/auditService.js";
 import { logger } from "../utils/logger.js";
 import { supabase } from "../config/supabase.js";
+import { withTransaction } from "../config/db.js";
+import {
+  createDirectUploadAuthorization,
+  verifyDirectUpload,
+} from "../services/directUploadService.js";
+import {
+  bindAndConsumeDirectUploadAuthorization,
+} from "../models/directUploadAuthorizationModel.js";
 
-// --- Multer Config (Memory Storage) ---
 
-const storage = multer.memoryStorage();
-
-const ALLOWED_MIMES = new Set([
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-]);
-
-export const upload = multer({
-  storage,
-  limits: {
-    fileSize: 10 * 1024 * 1024,
-    files: 1,
-    fields: 4,
-    parts: 5,
-  },
-  fileFilter(req, file, cb) {
-    if (!ALLOWED_MIMES.has(file.mimetype)) {
-      const err = new Error("Only PDF and Word documents are allowed.");
-      err.status = 400;
-      return cb(err);
-    }
-
-    cb(null, true);
-  },
-}).single("document");
 
 // --- Document Access Permissions ---
 
@@ -68,6 +45,7 @@ export async function showUploadForm(req, res, next) {
     res.render("super/documents", {
       title: "Manage Documents â€” Super Admin",
       layout: "layouts/app",
+      documentManagementPage: true,
       documents,
     });
   } catch (err) {
@@ -101,30 +79,7 @@ async function sendDocumentFile(req, res, next, disposition) {
         .send("You are not authorized to access this document.");
     }
 
-    // Only authorized users can reach the Supabase download operation.
-    const { data: file, error } = await supabase.storage
-      .from(env.supabase.documentBucket)
-      .download(document.file_path);
-
-    if (error) {
-      logger.error(
-        { err: error, documentId: document.id },
-        "Document download failed",
-      );
-
-      throw new Error(`Document storage download failed: ${error.message}`);
-    }
-
-    if (!file) {
-      throw new Error(`Document storage returned no file for ${document.id}.`);
-    }
-
     const fileName = document.file_name || "document";
-
-    const encodedFileName = encodeURIComponent(fileName).replace(
-      /[!'()*]/g,
-      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
 
     // Only PDF files are suitable for inline browser previews.
     const safeDisposition =
@@ -132,16 +87,61 @@ async function sendDocumentFile(req, res, next, disposition) {
         ? "attachment"
         : disposition;
 
-    res.set({
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": `${safeDisposition}; filename*=UTF-8''${encodedFileName}`,
-      "Content-Type": file.type || "application/octet-stream",
-      "X-Content-Type-Options": "nosniff",
-    });
+    // Redirect to a short-lived signed URL so large files bypass Vercel.
+    const signingOptions =
+      safeDisposition === "attachment" ? { download: fileName } : {};
 
-    res.send(Buffer.from(await file.arrayBuffer()));
+    const { data, error } = await supabase.storage
+      .from(env.supabase.documentBucket)
+      .createSignedUrl(document.file_path, 60, signingOptions);
+
+    if (error || !data?.signedUrl) {
+      logger.error(
+        { err: error, documentId: document.id },
+        "Document signed URL creation failed",
+      );
+
+      throw new Error(
+        `Document signed URL creation failed: ${error?.message || "No URL returned."}`,
+      );
+    }
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(302, data.signedUrl);
   } catch (err) {
     next(err);
+  }
+}
+
+// --- Direct Document Upload Authorization ---
+
+export async function createDocumentUploadAuthorization(req, res, next) {
+  try {
+    const authorization = await createDirectUploadAuthorization({
+      userId: req.user.id,
+      featureKey: "document",
+      originalName: req.body?.originalName,
+      fileSizeBytes: req.body?.fileSizeBytes,
+      mimeType: req.body?.mimeType,
+      resourceType: "document",
+      resourceId: null,
+      context: {},
+    });
+
+    return res.status(201).json({
+      ok: true,
+      ...authorization,
+    });
+  } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({
+        ok: false,
+        message: err.message,
+      });
+    }
+
+    logger.error({ err }, "Document upload authorization failed");
+    return next(err);
   }
 }
 
@@ -150,50 +150,65 @@ async function sendDocumentFile(req, res, next, disposition) {
 export async function handleUpload(req, res, next) {
   try {
     const { title, description } = req.body;
-
     const accessLevel =
       req.body.access_level || DOCUMENT_ACCESS_LEVELS.SUPER_ADMIN_ONLY;
-
-    if (!req.file) {
-      req.flash("error", "No file uploaded.");
-      return res.redirect("/super/documents");
-    }
 
     if (!title || !title.trim()) {
       req.flash("error", "Title is required.");
       return res.redirect("/super/documents");
     }
 
-    // Validate permissions before uploading to avoid orphaned storage files.
+    // Validate permissions before attaching the uploaded file.
     if (!Object.values(DOCUMENT_ACCESS_LEVELS).includes(accessLevel)) {
       req.flash("error", "Invalid document access level.");
       return res.redirect("/super/documents");
     }
 
-    // 1. Upload file to private Supabase Storage.
-    const storagePath = await uploadDocumentToStorage(
-      req.user.id,
-      req.file.buffer,
-      req.file.mimetype,
-      req.file.originalname,
-    );
+    if (!req.body.upload_nonce) {
+      req.flash("error", "Please select and upload a document first.");
+      return res.redirect("/super/documents");
+    }
 
-    // 2. Save metadata. Clean up storage only if the database insert fails.
-    let created;
+    const verifiedUpload = await verifyDirectUpload({
+      nonce: req.body.upload_nonce,
+      userId: req.user.id,
+      featureKey: "document",
+      resourceType: "document",
+      context: {},
+    });
 
-    try {
-      created = await createDocument({
+    // Save metadata and consume the authorization atomically.
+    const created = await withTransaction(async (client) => {
+      const document = await createDocument({
         title: title.trim(),
         description: description ? description.trim() : null,
-        fileName: req.file.originalname,
-        filePath: storagePath,
+        fileName: verifiedUpload.originalName,
+        filePath: verifiedUpload.storagePath,
         uploadedBy: req.user.id,
         accessLevel,
+        client,
       });
-    } catch (databaseError) {
-      await cleanupDocumentFromStorage(storagePath);
-      throw databaseError;
-    }
+
+      const consumed = await bindAndConsumeDirectUploadAuthorization(client, {
+        nonce: verifiedUpload.nonce,
+        userId: req.user.id,
+        featureKey: "document",
+        bucketId: verifiedUpload.bucketId,
+        storagePath: verifiedUpload.storagePath,
+        resourceType: "document",
+        resourceId: document.id,
+      });
+
+      if (!consumed) {
+        const error = new Error(
+          "The document upload authorization has expired or was already used.",
+        );
+        error.status = 409;
+        throw error;
+      }
+
+      return document;
+    });
 
     await auditLog({
       req,
@@ -208,7 +223,7 @@ export async function handleUpload(req, res, next) {
 
     req.flash("success", `Document "${created.title}" uploaded successfully.`);
 
-    res.redirect("/super/documents");
+    return res.redirect("/super/documents");
   } catch (err) {
     logger.error({ err }, "Document upload failed");
     next(err);
