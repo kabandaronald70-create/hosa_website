@@ -35,7 +35,7 @@ function loadEnvironment(overrides = {}) {
       [
         "--input-type=module",
         "-e",
-        `const { env } = await import(${JSON.stringify(envModule)}); console.log(JSON.stringify({ isVercel: env.isVercel, appOrigin: env.APP_ORIGIN, poolMax: env.db.poolMax, sslCa: env.db.sslCa }));`,
+        `const { env } = await import(${JSON.stringify(envModule)}); console.log(JSON.stringify({ isVercel: env.isVercel, appOrigin: env.APP_ORIGIN, poolMax: env.db.poolMax, sslCa: env.db.sslCa, csrfHeaderName: env.csrf.headerName, csrfFieldName: env.csrf.fieldName }));`,
       ],
       {
         cwd: directory,
@@ -62,6 +62,18 @@ describe("environment configuration", () => {
     expect(result.status).toBe(0);
   });
 
+  it("trims whitespace from optional CSRF configuration values", () => {
+    const result = loadEnvironment({
+      CSRF_HEADER_NAME: "  x-csrf-token  ",
+      CSRF_FIELD_NAME: "  _csrf  ",
+    });
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      csrfHeaderName: "x-csrf-token",
+      csrfFieldName: "_csrf",
+    });
+  });
   it.each(["staging", "Production", "prod"])(
     "rejects invalid NODE_ENV: %s",
     (value) => {

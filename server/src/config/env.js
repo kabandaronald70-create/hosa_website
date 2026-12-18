@@ -10,7 +10,7 @@ function required(name) {
 
 function optional(name, fallback) {
   const v = process.env[name];
-  return v && v.trim() !== "" ? v : fallback;
+  return v && v.trim() !== "" ? v.trim() : fallback;
 }
 
 function requiredSecret(name) {
